@@ -1,0 +1,3 @@
+# Season-by-season predictions that the notebooks rebuild on demand
+cache/
+__pycache__/
