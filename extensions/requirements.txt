@@ -1,0 +1,11 @@
+pandas>=2.2,<3
+numpy
+scipy
+scikit-learn>=1.4
+matplotlib
+pyarrow
+statsmodels
+lightgbm>=4.0
+interpret-core>=0.7
+ipykernel
+nbconvert
