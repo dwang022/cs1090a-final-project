@@ -1,0 +1,104 @@
+/* One color system for the whole site.
+   Chalk is the market's value, green means the model sees more value, orange means less.
+   The green and orange pair passes the color-blind checks on the surface below. */
+:root {
+	color-scheme: dark;
+	--bg: #07100c;
+	--surface: #0e1813;
+	--surface-2: #14221b;
+	--line: #1d2c24;
+	--axis: #2f4238;
+	--ink: #e8efea;
+	--ink-2: #9aaca2;
+	--ink-3: #66786e;
+	--chalk: #e8efea;
+	--up: #1db57e;
+	--down: #f2702f;
+	--neutral: #4f6157;
+	--radius: 10px;
+	--font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--ink);
+	font-family: var(--font);
+	font-size: 14px;
+	line-height: 1.4;
+	-webkit-font-smoothing: antialiased;
+}
+
+a {
+	color: inherit;
+	text-decoration: none;
+}
+
+button,
+input,
+select {
+	font: inherit;
+	color: inherit;
+}
+
+.num {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Small uppercase labels, like a scoreboard */
+.label {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--ink-3);
+}
+
+.card {
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+}
+
+/* Segmented control used by every filter */
+.seg {
+	display: inline-flex;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	padding: 2px;
+}
+.seg button {
+	border: 0;
+	background: transparent;
+	color: var(--ink-2);
+	padding: 5px 11px;
+	border-radius: 999px;
+	cursor: pointer;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+}
+.seg button:hover {
+	color: var(--ink);
+}
+.seg button[aria-pressed='true'] {
+	background: var(--surface-2);
+	color: var(--ink);
+	box-shadow: inset 0 0 0 1px var(--axis);
+}
+
+:focus-visible {
+	outline: 2px solid var(--chalk);
+	outline-offset: 2px;
+}
+
+::selection {
+	background: var(--up);
+	color: var(--bg);
+}
