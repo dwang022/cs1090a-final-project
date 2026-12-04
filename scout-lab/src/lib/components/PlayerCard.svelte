@@ -158,6 +158,7 @@
 		width: 42px;
 		height: 54px;
 		margin-top: -3px;
+		margin-bottom: -12px;
 		border: 1px solid var(--axis);
 		border-radius: 8px;
 		background: var(--surface-2);
