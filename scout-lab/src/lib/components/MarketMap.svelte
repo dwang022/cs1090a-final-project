@@ -99,14 +99,28 @@
 		ctx.globalAlpha = 1;
 	});
 
+	function playerAt(e: PointerEvent | MouseEvent): Player | null {
+		const rect = (e.currentTarget as SVGElement).ownerSVGElement!.getBoundingClientRect();
+		const mx = e.clientX - rect.left;
+		const my = e.clientY - rect.top;
+		if (points.length === 0) return null;
+		const p = points[delaunay.find(mx, my)];
+		return p && Math.hypot(x(p.mv) - mx, y(p.est) - my) <= 24 ? p : null;
+	}
+
 	function move(e: PointerEvent) {
 		const rect = (e.currentTarget as SVGElement).ownerSVGElement!.getBoundingClientRect();
 		const mx = e.clientX - rect.left;
 		const my = e.clientY - rect.top;
 		pointer = { x: mx, y: my };
-		if (points.length === 0) return;
-		const p = points[delaunay.find(mx, my)];
-		hovered = p && Math.hypot(x(p.mv) - mx, y(p.est) - my) <= 24 ? p : null;
+		hovered = playerAt(e);
+	}
+
+	function choose(e: PointerEvent) {
+		const p = playerAt(e);
+		if (!p) return;
+		hovered = p;
+		onselect(p);
 	}
 </script>
 
@@ -157,7 +171,7 @@
 				height={Math.max(B - T, 0)}
 				onpointermove={move}
 				onpointerleave={() => (hovered = null)}
-				onclick={() => hovered && onselect(hovered)}
+				onpointerup={choose}
 				style:cursor={hovered ? 'pointer' : 'default'}
 			/>
 		</svg>
