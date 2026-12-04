@@ -218,15 +218,22 @@
 		margin: 0 4px 8px;
 	}
 	.tabs button {
-		flex: 1;
+		flex: 1 1 0;
+		min-width: 0;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 6px;
+		gap: 4px;
+		padding-inline: 7px;
+		font-size: 11px;
+		letter-spacing: 0;
+		white-space: nowrap;
 	}
 	.count {
+		flex: none;
 		color: var(--ink-3);
-		font-size: 10px;
+		font-size: 9px;
+		letter-spacing: -0.01em;
 	}
 	.tabs button[aria-pressed='true'] .count {
 		color: var(--ink-2);
