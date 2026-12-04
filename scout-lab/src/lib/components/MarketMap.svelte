@@ -6,10 +6,11 @@
 	type Props = {
 		points: Player[];
 		domain: [number, number];
+		activeSide: 1 | -1;
 		selected?: Player | null;
 		onselect: (p: Player) => void;
 	};
-	let { points, domain, selected = null, onselect }: Props = $props();
+	let { points, domain, activeSide, selected = null, onselect }: Props = $props();
 
 	let width = $state(0);
 	const height = $derived(Math.round(Math.min(Math.max(width * 0.86, 320), 640)));
@@ -34,12 +35,7 @@
 		)
 	);
 
-	// Neutral players first, so the flagged ones sit on top
-	const LAYERS: [number, string, number, number][] = [
-		[0, '--neutral', 2.1, 0.7],
-		[-1, '--down', 2.6, 0.9],
-		[1, '--up', 2.6, 0.95]
-	];
+	const valueSide = (p: Player): 1 | -1 => (p.est >= p.mv ? 1 : -1);
 
 	$effect(() => {
 		if (!canvas || width === 0) return;
@@ -51,18 +47,24 @@
 		if (!ctx) return;
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.clearRect(0, 0, width, height);
-		for (const [flag, token, r, alpha] of LAYERS) {
-			ctx.globalAlpha = alpha;
-			ctx.fillStyle = style.getPropertyValue(token).trim();
-			ctx.beginPath();
-			for (const p of points) {
-				if (p.flag !== flag) continue;
-				const px = x(p.mv);
-				const py = y(p.est);
-				ctx.moveTo(px + r, py);
-				ctx.arc(px, py, r, 0, Math.PI * 2);
+		// Draw the opposite side first and softly, then the active side. Global
+		// top/bottom-decile signals remain slightly larger on both sides.
+		for (const layerSide of [-activeSide, activeSide] as (1 | -1)[]) {
+			for (const strong of [false, true]) {
+				const r = strong ? 2.8 : 2.05;
+				ctx.globalAlpha =
+					layerSide === activeSide ? (strong ? 0.98 : 0.76) : strong ? 0.22 : 0.1;
+				ctx.fillStyle = style.getPropertyValue(layerSide === 1 ? '--up' : '--down').trim();
+				ctx.beginPath();
+				for (const p of points) {
+					if (valueSide(p) !== layerSide || (p.flag === layerSide) !== strong) continue;
+					const px = x(p.mv);
+					const py = y(p.est);
+					ctx.moveTo(px + r, py);
+					ctx.arc(px, py, r, 0, Math.PI * 2);
+				}
+				ctx.fill();
 			}
-			ctx.fill();
 		}
 		ctx.globalAlpha = 1;
 	});

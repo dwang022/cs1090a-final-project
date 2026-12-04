@@ -30,6 +30,7 @@
 	let minutes = $state(900);
 	let side = $state<1 | -1>(1);
 	let query = $state('');
+	let visible = $state(60);
 	const nationalities = $derived(
 		[...new Set(lab.players.flatMap((player) => player.nat))].sort((a, b) => a.localeCompare(b))
 	);
@@ -40,30 +41,38 @@
 			.replace(/\p{Diacritic}/gu, '')
 			.toLowerCase();
 
-	const shown = $derived(
-		lab.players.filter(
+	const shown = $derived.by(() => {
+		const q = plain(query.trim());
+		return lab.players.filter(
 			(p) =>
+				(!q || plain(p.name).includes(q)) &&
 				(!league || p.league === league) &&
 				(!nationality || p.nat.includes(nationality)) &&
 				(!pos || p.pos === pos) &&
 				(!age || Math.floor(p.age) <= age) &&
 				p.min >= minutes
-		)
+		);
+	});
+	const valueSide = (p: Player): 1 | -1 => (p.est >= p.mv ? 1 : -1);
+	const counts = $derived({
+		up: shown.filter((p) => valueSide(p) === 1).length,
+		down: shown.filter((p) => valueSide(p) === -1).length
+	});
+	const matching = $derived(
+		shown
+			.filter((p) => valueSide(p) === side)
+			.sort((a, b) => {
+				const strong = Number(b.flag === side) - Number(a.flag === side);
+				return strong || side * (b.est - b.mv - (a.est - a.mv));
+			})
 	);
+	const list = $derived(matching.slice(0, visible));
 
-	const list = $derived.by(() => {
-		const q = plain(query.trim());
-		if (q) {
-			return shown
-				.filter((p) => plain(p.name).includes(q))
-				.sort((a, b) => b.mv - a.mv)
-				.slice(0, 40);
-		}
-		// Flagged players, biggest gap in euros first
-		return shown
-			.filter((p) => p.flag === side)
-			.sort((a, b) => side * (b.est - b.mv - (a.est - a.mv)))
-			.slice(0, 60);
+	$effect(() => {
+		// Reset progressive disclosure whenever the result set or selected side changes.
+		shown;
+		side;
+		visible = 60;
 	});
 
 	// The same axes for every filter, so players never jump around
@@ -78,9 +87,12 @@
 	});
 
 	const picked = $derived(lab.byId.get(Number(page.url.searchParams.get('p'))));
-	const selected = $derived(picked ?? list[0] ?? null);
+	const selected = $derived(
+		(picked && shown.includes(picked) && valueSide(picked) === side ? picked : null) ?? list[0] ?? null
+	);
 
 	function select(p: Player) {
+		side = valueSide(p);
 		goto(`?p=${p.id}`, { replace: true, reset: false });
 	}
 </script>
@@ -118,23 +130,30 @@
 
 <div class="layout">
 	<aside class="list card">
-		{#if !query.trim()}
-			<div class="seg tabs" role="group" aria-label="List">
-				<button aria-pressed={side === 1} onclick={() => (side = 1)}><Arrow dir="up" />Undervalued</button>
-				<button aria-pressed={side === -1} onclick={() => (side = -1)}><Arrow dir="down" />Overvalued</button>
-			</div>
-		{/if}
+		<div class="seg tabs" role="group" aria-label="Valuation side">
+			<button aria-pressed={side === 1} onclick={() => (side = 1)}
+				><Arrow dir="up" />Undervalued <span class="count num">{counts.up}</span></button
+			>
+			<button aria-pressed={side === -1} onclick={() => (side = -1)}
+				><Arrow dir="down" />Overvalued <span class="count num">{counts.down}</span></button
+			>
+		</div>
 		<div class="rows">
 			{#each list as p (p.id)}
 				<PlayerRow player={p} selected={selected?.id === p.id} onselect={select} />
 			{:else}
 				<p class="empty">—</p>
 			{/each}
+			{#if list.length < matching.length}
+				<button class="more" onclick={() => (visible += 60)}>
+					Show 60 more <span class="num">({list.length} of {matching.length})</span>
+				</button>
+			{/if}
 		</div>
 	</aside>
 
 	<section class="map card">
-		<MarketMap points={shown} {domain} {selected} onselect={select} />
+		<MarketMap points={shown} activeSide={side} {domain} {selected} onselect={select} />
 	</section>
 
 	<div class="detail">
@@ -205,10 +224,32 @@
 		justify-content: center;
 		gap: 6px;
 	}
+	.count {
+		color: var(--ink-3);
+		font-size: 10px;
+	}
+	.tabs button[aria-pressed='true'] .count {
+		color: var(--ink-2);
+	}
 	.rows {
 		overflow-y: auto;
 		scrollbar-width: thin;
 		scrollbar-color: var(--axis) transparent;
+	}
+	.more {
+		width: calc(100% - 8px);
+		margin: 6px 4px 2px;
+		padding: 8px 10px;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		background: var(--surface-2);
+		color: var(--ink-2);
+		cursor: pointer;
+		font-size: 12px;
+	}
+	.more:hover {
+		color: var(--ink);
+		border-color: var(--axis);
 	}
 	.empty {
 		color: var(--ink-3);
