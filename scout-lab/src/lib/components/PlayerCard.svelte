@@ -18,15 +18,47 @@
 		(detail?.s ?? []).map((id) => lab.byId.get(id)).filter((p): p is Player => !!p)
 	);
 	const v = $derived(verdict(player.ratio));
+
+	const hideBrokenImage = (event: Event) => {
+		(event.currentTarget as HTMLImageElement).hidden = true;
+	};
 </script>
 
 <article class="card player">
 	<header>
 		<h2>{player.name}</h2>
-		<p class="meta">
+		<div class="meta">
 			<span class="pos">{player.sub || player.pos}</span>
-			{Math.floor(player.age)} · {player.club} · {player.league}
-		</p>
+			<span>{Math.floor(player.age)}</span>
+			<span class="dot" aria-hidden="true">·</span>
+			<span class="identity">
+				<img
+					class="club-logo"
+					src={`https://tmssl.akamaized.net/images/wappen/small/${player.clubId}.png`}
+					alt=""
+					aria-hidden="true"
+					loading="lazy"
+					decoding="async"
+					onerror={hideBrokenImage}
+				/>
+				{player.club}
+			</span>
+			<span class="dot" aria-hidden="true">·</span>
+			<span class="identity">
+				<img
+					class="flag"
+					src={`https://flagcdn.com/${player.natCode}.svg`}
+					alt=""
+					aria-hidden="true"
+					loading="lazy"
+					decoding="async"
+					onerror={hideBrokenImage}
+				/>
+				{player.nat}
+			</span>
+			<span class="dot" aria-hidden="true">·</span>
+			<span>{player.league}</span>
+		</div>
 		<dl class="stats num">
 			<div><dt>Min</dt><dd>{player.min.toLocaleString('en')}</dd></div>
 			<div><dt>G</dt><dd>{player.g}</dd></div>
@@ -99,6 +131,34 @@
 		margin: 4px 0 0;
 		color: var(--ink-2);
 		font-size: 13px;
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 4px 6px;
+	}
+	.identity {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		min-width: 0;
+	}
+	.club-logo,
+	.flag {
+		flex: 0 0 auto;
+		object-fit: contain;
+	}
+	.club-logo {
+		width: 16px;
+		height: 16px;
+	}
+	.flag {
+		width: 16px;
+		height: 11px;
+		border-radius: 1px;
+		box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+	}
+	.dot {
+		color: var(--ink-3);
 	}
 	.pos {
 		display: inline-block;

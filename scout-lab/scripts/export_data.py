@@ -27,6 +27,7 @@ sys.path.insert(0, str(APP.parent / "extensions"))
 import common as c  # noqa: E402
 
 OUT = APP / "static" / "json"
+COUNTRY_CODES = json.loads((Path(__file__).with_name("country_codes.json")).read_text(encoding="utf-8"))
 SEASON = 2025
 FIRST_HISTORY = 2014
 KEYS = ["player_id", "season"]
@@ -186,7 +187,10 @@ def main():
         "id": now.player_id.astype(int).tolist(),
         "name": now.name.tolist(),
         "club": now.club_name.astype(str).map({n: i for i, n in enumerate(clubs)}).tolist(),
+        "clubId": now.club_id.astype(int).tolist(),
         "league": now.league.astype(str).map(c.short_league).map({n: i for i, n in enumerate(leagues)}).tolist(),
+        "nat": now.country_of_citizenship.fillna("Unknown").astype(str).tolist(),
+        "natCode": now.country_of_citizenship.fillna("").astype(str).map(COUNTRY_CODES).fillna("un").tolist(),
         "pos": now.position.astype(str).map(POS).fillna("").tolist(),
         "sub": now.sub_position.astype(str).map(SUB).fillna("").tolist(),
         "age": now.age.round(1).tolist(),

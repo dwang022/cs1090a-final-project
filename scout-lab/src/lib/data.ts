@@ -5,7 +5,10 @@ export type Player = {
 	id: number;
 	name: string;
 	club: string;
+	clubId: number;
 	league: string;
+	nat: string;
+	natCode: string;
 	pos: 'GK' | 'DEF' | 'MID' | 'FWD' | '';
 	sub: string;
 	age: number;
@@ -65,7 +68,10 @@ export async function loadLab(f: typeof fetch): Promise<Lab> {
 		id,
 		name: raw.name[i],
 		club: meta.clubs[raw.club[i]],
+		clubId: raw.clubId[i],
 		league: meta.leagues[raw.league[i]],
+		nat: raw.nat[i],
+		natCode: raw.natCode[i],
 		pos: raw.pos[i],
 		sub: raw.sub[i],
 		age: raw.age[i],
