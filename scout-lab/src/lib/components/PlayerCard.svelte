@@ -27,10 +27,6 @@
 			return [{ name: name.trim(), code: player.natCode[index] }];
 		});
 	});
-	const showLeague = $derived(
-		!nationalities.some(({ name }) => name.toLocaleLowerCase() === player.league.toLocaleLowerCase())
-	);
-
 	const hideBrokenImage = (event: Event) => {
 		(event.currentTarget as HTMLImageElement).hidden = true;
 	};
@@ -58,10 +54,8 @@
 						/>
 						{player.club}
 					</span>
-					{#if showLeague}
-						<span class="dot" aria-hidden="true">·</span>
-						<span>{player.league}</span>
-					{/if}
+					<span class="dot" aria-hidden="true">·</span>
+					<span>{player.league}</span>
 				</div>
 				<div class="affiliation-line nationalities">
 					{#each nationalities as nationality, index (nationality.name)}
