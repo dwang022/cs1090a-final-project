@@ -40,41 +40,44 @@
 	<header>
 		<h2>{player.name}</h2>
 		<div class="meta">
-			<span class="pos">{player.sub || player.pos}</span>
-			<span>{Math.floor(player.age)}</span>
-			<span class="dot" aria-hidden="true">·</span>
-			<span class="identity">
-				<img
-					class="club-logo"
-					src={`https://tmssl.akamaized.net/images/wappen/small/${player.clubId}.png`}
-					alt=""
-					aria-hidden="true"
-					loading="lazy"
-					decoding="async"
-					onerror={hideBrokenImage}
-				/>
-				{player.club}
-			</span>
-			<span class="dot" aria-hidden="true">·</span>
-			{#each nationalities as nationality, index (nationality.name)}
-				{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}
+			<div class="bio">
+				<span class="pos">{player.sub || player.pos}</span>
+				<span>Age {Math.floor(player.age)}</span>
+			</div>
+			<div class="affiliations">
 				<span class="identity">
 					<img
-						class="flag"
-						src={`https://flagcdn.com/${nationality.code}.svg`}
+						class="club-logo"
+						src={`https://tmssl.akamaized.net/images/wappen/small/${player.clubId}.png`}
 						alt=""
 						aria-hidden="true"
 						loading="lazy"
 						decoding="async"
 						onerror={hideBrokenImage}
 					/>
-					{nationality.name}
+					{player.club}
 				</span>
-			{/each}
-			{#if showLeague}
 				<span class="dot" aria-hidden="true">·</span>
-				<span>{player.league}</span>
-			{/if}
+				{#each nationalities as nationality, index (nationality.name)}
+					{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}
+					<span class="identity">
+						<img
+							class="flag"
+							src={`https://flagcdn.com/${nationality.code}.svg`}
+							alt=""
+							aria-hidden="true"
+							loading="lazy"
+							decoding="async"
+							onerror={hideBrokenImage}
+						/>
+						{nationality.name}
+					</span>
+				{/each}
+				{#if showLeague}
+					<span class="dot" aria-hidden="true">·</span>
+					<span>{player.league}</span>
+				{/if}
+			</div>
 		</div>
 		<dl class="stats num">
 			<div><dt>Min</dt><dd>{player.min.toLocaleString('en')}</dd></div>
@@ -132,8 +135,9 @@
 	header {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
-		grid-template-areas: 'name stats' 'meta stats';
+		grid-template-areas: 'name stats' 'meta meta';
 		column-gap: 12px;
+		row-gap: 7px;
 	}
 	h2 {
 		grid-area: name;
@@ -145,13 +149,23 @@
 	}
 	.meta {
 		grid-area: meta;
-		margin: 4px 0 0;
+		margin: 0;
 		color: var(--ink-2);
 		font-size: 13px;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 5px;
+	}
+	.bio,
+	.affiliations {
 		display: flex;
 		align-items: center;
 		flex-wrap: wrap;
 		gap: 4px 6px;
+	}
+	.bio {
+		color: var(--ink-2);
 	}
 	.identity {
 		display: inline-flex;
