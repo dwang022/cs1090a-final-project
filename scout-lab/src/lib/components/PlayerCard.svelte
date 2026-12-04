@@ -161,7 +161,7 @@
 		border: 1px solid var(--axis);
 		border-radius: 8px;
 		background: var(--surface-2);
-		object-fit: cover;
+		object-fit: contain;
 		object-position: center top;
 	}
 	.meta {
