@@ -29,6 +29,7 @@
 	let age = $state(0);
 	let minutes = $state(900);
 	let side = $state<1 | -1>(1);
+	let extremesOnly = $state(false);
 	let query = $state('');
 	let visible = $state(60);
 	const nationalities = $derived(
@@ -153,7 +154,14 @@
 	</aside>
 
 	<section class="map card">
-		<MarketMap points={shown} activeSide={side} {domain} {selected} onselect={select} />
+		<div class="map-toolbar">
+			<span>Color view</span>
+			<div class="seg map-toggle" role="group" aria-label="Graph color view">
+				<button aria-pressed={!extremesOnly} onclick={() => (extremesOnly = false)}>All players</button>
+				<button aria-pressed={extremesOnly} onclick={() => (extremesOnly = true)}>Top/bottom 10%</button>
+			</div>
+		</div>
+		<MarketMap points={shown} activeSide={side} {extremesOnly} {domain} {selected} onselect={select} />
 	</section>
 
 	<div class="detail">
@@ -267,6 +275,27 @@
 		padding: 10px 8px 4px 4px;
 		position: sticky;
 		top: 12px;
+	}
+	.map-toolbar {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 8px;
+		padding: 0 8px 4px;
+		color: var(--ink-3);
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+	}
+	.map-toggle {
+		height: 28px;
+	}
+	.map-toggle button {
+		padding: 0 10px;
+		font-size: 11px;
+		letter-spacing: 0;
+		text-transform: none;
 	}
 	.detail {
 		grid-area: detail;

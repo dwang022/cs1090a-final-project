@@ -7,10 +7,11 @@
 		points: Player[];
 		domain: [number, number];
 		activeSide: 1 | -1;
+		extremesOnly?: boolean;
 		selected?: Player | null;
 		onselect: (p: Player) => void;
 	};
-	let { points, domain, activeSide, selected = null, onselect }: Props = $props();
+	let { points, domain, activeSide, extremesOnly = false, selected = null, onselect }: Props = $props();
 
 	let width = $state(0);
 	const height = $derived(Math.round(Math.min(Math.max(width * 0.86, 320), 640)));
@@ -36,6 +37,8 @@
 	);
 
 	const valueSide = (p: Player): 1 | -1 => (p.est >= p.mv ? 1 : -1);
+	const pointVerdict = (p: Player): 'up' | 'down' | 'neutral' =>
+		extremesOnly && p.flag === 0 ? 'neutral' : verdict(p.ratio);
 
 	$effect(() => {
 		if (!canvas || width === 0) return;
@@ -47,23 +50,45 @@
 		if (!ctx) return;
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.clearRect(0, 0, width, height);
-		// Draw the opposite side first and softly, then the active side. Global
-		// top/bottom-decile signals remain slightly larger on both sides.
-		for (const layerSide of [-activeSide, activeSide] as (1 | -1)[]) {
-			for (const strong of [false, true]) {
-				const r = strong ? 2.8 : 2.05;
-				ctx.globalAlpha =
-					layerSide === activeSide ? (strong ? 0.98 : 0.76) : strong ? 0.22 : 0.1;
-				ctx.fillStyle = style.getPropertyValue(layerSide === 1 ? '--up' : '--down').trim();
+		if (extremesOnly) {
+			// Restore the original signal view: only the global top and bottom
+			// deciles use valuation colors; the middle 80% stays neutral.
+			for (const [flag, token, r, alpha] of [
+				[0, '--neutral', 2.05, 0.62],
+				[-1, '--down', 2.8, 0.98],
+				[1, '--up', 2.8, 0.98]
+			] as [number, string, number, number][]) {
+				ctx.globalAlpha = alpha;
+				ctx.fillStyle = style.getPropertyValue(token).trim();
 				ctx.beginPath();
 				for (const p of points) {
-					if (valueSide(p) !== layerSide || (p.flag === layerSide) !== strong) continue;
+					if (p.flag !== flag) continue;
 					const px = x(p.mv);
 					const py = y(p.est);
 					ctx.moveTo(px + r, py);
 					ctx.arc(px, py, r, 0, Math.PI * 2);
 				}
 				ctx.fill();
+			}
+		} else {
+			// Draw the opposite side first and softly, then the active side. Global
+			// top/bottom-decile signals remain slightly larger on both sides.
+			for (const layerSide of [-activeSide, activeSide] as (1 | -1)[]) {
+				for (const strong of [false, true]) {
+					const r = strong ? 2.8 : 2.05;
+					ctx.globalAlpha =
+						layerSide === activeSide ? (strong ? 0.98 : 0.76) : strong ? 0.22 : 0.1;
+					ctx.fillStyle = style.getPropertyValue(layerSide === 1 ? '--up' : '--down').trim();
+					ctx.beginPath();
+					for (const p of points) {
+						if (valueSide(p) !== layerSide || (p.flag === layerSide) !== strong) continue;
+						const px = x(p.mv);
+						const py = y(p.est);
+						ctx.moveTo(px + r, py);
+						ctx.arc(px, py, r, 0, Math.PI * 2);
+					}
+					ctx.fill();
+				}
 			}
 		}
 		ctx.globalAlpha = 1;
@@ -85,7 +110,7 @@
 	{@const fair = y(p.mv)}
 	{@const cy = y(p.est)}
 	{@const right = cx > R - 140}
-	<g class="mark {verdict(p.ratio)}" class:strong>
+	<g class="mark {pointVerdict(p)}" class:strong>
 		<line class="gap" x1={cx} x2={cx} y1={fair} y2={cy} />
 		<circle class="market" {cx} cy={fair} r="4.5" />
 		<circle class="model" {cx} {cy} r="6" />
@@ -141,7 +166,7 @@
 				<span class="sub">{hovered.sub} · {Math.floor(hovered.age)} · {hovered.club}</span>
 				<span class="vals num">
 					<i class="ring"></i>{euros(hovered.mv)}
-					<i class="dot {verdict(hovered.ratio)}"></i>{euros(hovered.est)}
+					<i class="dot {pointVerdict(hovered)}"></i>{euros(hovered.est)}
 				</span>
 			</div>
 		{/if}
@@ -231,6 +256,12 @@
 	.mark.down .model {
 		fill: var(--down);
 	}
+	.mark.neutral .gap {
+		stroke: var(--neutral);
+	}
+	.mark.neutral .model {
+		fill: var(--neutral);
+	}
 	.mark:not(.strong) {
 		opacity: 0.85;
 	}
@@ -294,5 +325,8 @@
 	}
 	.dot.down {
 		background: var(--down);
+	}
+	.dot.neutral {
+		background: var(--neutral);
 	}
 </style>
