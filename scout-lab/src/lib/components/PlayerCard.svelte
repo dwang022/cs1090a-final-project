@@ -35,6 +35,15 @@
 <article class="card player">
 	<header>
 		<h2>{player.name}</h2>
+		<img
+			class="player-photo"
+			src={player.photo}
+			alt=""
+			aria-hidden="true"
+			loading="lazy"
+			decoding="async"
+			onerror={hideBrokenImage}
+		/>
 		<div class="meta">
 			<div class="bio">
 				<span class="pos">{player.sub || player.pos}</span>
@@ -131,8 +140,8 @@
 	}
 	header {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		grid-template-areas: 'name stats' 'meta meta';
+		grid-template-columns: minmax(0, 1fr) 42px auto;
+		grid-template-areas: 'name photo stats' 'meta meta meta';
 		column-gap: 12px;
 		row-gap: 7px;
 	}
@@ -143,6 +152,17 @@
 		line-height: 1.2;
 		font-weight: 700;
 		letter-spacing: -0.01em;
+	}
+	.player-photo {
+		grid-area: photo;
+		width: 42px;
+		height: 42px;
+		margin-top: -3px;
+		border: 1px solid var(--axis);
+		border-radius: 8px;
+		background: var(--surface-2);
+		object-fit: cover;
+		object-position: center top;
 	}
 	.meta {
 		grid-area: meta;

@@ -24,11 +24,15 @@
 	];
 
 	let league = $state('');
+	let nationality = $state('');
 	let pos = $state('');
 	let age = $state(0);
 	let minutes = $state(900);
 	let side = $state<1 | -1>(1);
 	let query = $state('');
+	const nationalities = $derived(
+		[...new Set(lab.players.flatMap((player) => player.nat))].sort((a, b) => a.localeCompare(b))
+	);
 
 	const plain = (s: string) =>
 		s
@@ -40,6 +44,7 @@
 		lab.players.filter(
 			(p) =>
 				(!league || p.league === league) &&
+				(!nationality || p.nat.includes(nationality)) &&
 				(!pos || p.pos === pos) &&
 				(!age || Math.floor(p.age) <= age) &&
 				p.min >= minutes
@@ -49,7 +54,7 @@
 	const list = $derived.by(() => {
 		const q = plain(query.trim());
 		if (q) {
-			return lab.players
+			return shown
 				.filter((p) => plain(p.name).includes(q))
 				.sort((a, b) => b.mv - a.mv)
 				.slice(0, 40);
@@ -85,6 +90,12 @@
 	<select bind:value={league} aria-label="League">
 		<option value="">All leagues</option>
 		{#each lab.meta.leagues as name (name)}
+			<option value={name}>{name}</option>
+		{/each}
+	</select>
+	<select bind:value={nationality} aria-label="Nationality">
+		<option value="">All nationalities</option>
+		{#each nationalities as name (name)}
 			<option value={name}>{name}</option>
 		{/each}
 	</select>

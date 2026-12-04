@@ -33,6 +33,9 @@ COUNTRY_CODES["Namibia"] = "na"
 PROFILE_NATIONALITIES = json.loads(
     (Path(__file__).with_name("player_nationalities.json")).read_text(encoding="utf-8")
 )
+PLAYER_IMAGES = json.loads(
+    (Path(__file__).with_name("player_images.json")).read_text(encoding="utf-8")
+)
 SEASON = 2025
 FIRST_HISTORY = 2014
 KEYS = ["player_id", "season"]
@@ -206,6 +209,7 @@ def main():
         "name": now.name.tolist(),
         "club": now.club_name.astype(str).map({n: i for i, n in enumerate(clubs)}).tolist(),
         "clubId": now.club_id.astype(int).tolist(),
+        "photo": [PLAYER_IMAGES.get(str(int(pid)), "") for pid in now.player_id],
         "league": now.league.astype(str).map(c.short_league).map({n: i for i, n in enumerate(leagues)}).tolist(),
         "nat": nations,
         "natCode": [[COUNTRY_CODES.get(name, "un") for name in names] for names in nations],
