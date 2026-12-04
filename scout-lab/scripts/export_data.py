@@ -14,6 +14,7 @@ history. Later runs reuse the predictions stored in extensions/cache.
 """
 from pathlib import Path
 import json
+import re
 import sys
 
 import numpy as np
@@ -71,6 +72,17 @@ YOUNG = 23
 def thousands(log_value):
     """A log10 euro value as whole thousands of euros."""
     return np.rint(10 ** (np.asarray(log_value, dtype=float) - 3)).astype(int)
+
+
+def nationalities(value):
+    """A deduplicated citizenship list; allow future sources to supply several values."""
+    if isinstance(value, (list, tuple, set, np.ndarray)):
+        values = value
+    elif pd.isna(value):
+        values = ["Unknown"]
+    else:
+        values = re.split(r"\s*(?:/|;|\|)\s*", str(value))
+    return list(dict.fromkeys(v.strip() for v in values if str(v).strip()))
 
 
 def history_predictions(lg, preds, trees):
@@ -183,14 +195,15 @@ def main():
 
     leagues = sorted(now.league.astype(str).map(c.short_league).unique())
     clubs = sorted(now.club_name.astype(str).unique())
+    nations = [nationalities(value) for value in now.country_of_citizenship]
     players = {
         "id": now.player_id.astype(int).tolist(),
         "name": now.name.tolist(),
         "club": now.club_name.astype(str).map({n: i for i, n in enumerate(clubs)}).tolist(),
         "clubId": now.club_id.astype(int).tolist(),
         "league": now.league.astype(str).map(c.short_league).map({n: i for i, n in enumerate(leagues)}).tolist(),
-        "nat": now.country_of_citizenship.fillna("Unknown").astype(str).tolist(),
-        "natCode": now.country_of_citizenship.fillna("").astype(str).map(COUNTRY_CODES).fillna("un").tolist(),
+        "nat": nations,
+        "natCode": [[COUNTRY_CODES.get(name, "un") for name in names] for names in nations],
         "pos": now.position.astype(str).map(POS).fillna("").tolist(),
         "sub": now.sub_position.astype(str).map(SUB).fillna("").tolist(),
         "age": now.age.round(1).tolist(),

@@ -18,6 +18,18 @@
 		(detail?.s ?? []).map((id) => lab.byId.get(id)).filter((p): p is Player => !!p)
 	);
 	const v = $derived(verdict(player.ratio));
+	const nationalities = $derived.by(() => {
+		const seen = new Set<string>();
+		return player.nat.flatMap((name, index) => {
+			const key = name.trim().toLocaleLowerCase();
+			if (!key || seen.has(key)) return [];
+			seen.add(key);
+			return [{ name: name.trim(), code: player.natCode[index] }];
+		});
+	});
+	const showLeague = $derived(
+		!nationalities.some(({ name }) => name.toLocaleLowerCase() === player.league.toLocaleLowerCase())
+	);
 
 	const hideBrokenImage = (event: Event) => {
 		(event.currentTarget as HTMLImageElement).hidden = true;
@@ -44,20 +56,25 @@
 				{player.club}
 			</span>
 			<span class="dot" aria-hidden="true">·</span>
-			<span class="identity">
-				<img
-					class="flag"
-					src={`https://flagcdn.com/${player.natCode}.svg`}
-					alt=""
-					aria-hidden="true"
-					loading="lazy"
-					decoding="async"
-					onerror={hideBrokenImage}
-				/>
-				{player.nat}
-			</span>
-			<span class="dot" aria-hidden="true">·</span>
-			<span>{player.league}</span>
+			{#each nationalities as nationality, index (nationality.name)}
+				{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}
+				<span class="identity">
+					<img
+						class="flag"
+						src={`https://flagcdn.com/${nationality.code}.svg`}
+						alt=""
+						aria-hidden="true"
+						loading="lazy"
+						decoding="async"
+						onerror={hideBrokenImage}
+					/>
+					{nationality.name}
+				</span>
+			{/each}
+			{#if showLeague}
+				<span class="dot" aria-hidden="true">·</span>
+				<span>{player.league}</span>
+			{/if}
 		</div>
 		<dl class="stats num">
 			<div><dt>Min</dt><dd>{player.min.toLocaleString('en')}</dd></div>

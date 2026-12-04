@@ -7,8 +7,8 @@ export type Player = {
 	club: string;
 	clubId: number;
 	league: string;
-	nat: string;
-	natCode: string;
+	nat: string[];
+	natCode: string[];
 	pos: 'GK' | 'DEF' | 'MID' | 'FWD' | '';
 	sub: string;
 	age: number;
