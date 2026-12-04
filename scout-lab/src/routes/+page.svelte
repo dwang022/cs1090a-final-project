@@ -22,6 +22,14 @@
 		[900, '900′+'],
 		[1800, '1,800′+']
 	];
+	const HIGHLIGHTS: [number, string][] = [
+		[0, 'All players'],
+		[0.01, '1%'],
+		[0.05, '5%'],
+		[0.1, '10%'],
+		[0.15, '15%'],
+		[0.2, '20%']
+	];
 
 	let league = $state('');
 	let nationality = $state('');
@@ -29,7 +37,7 @@
 	let age = $state(0);
 	let minutes = $state(900);
 	let side = $state<1 | -1>(1);
-	let extremesOnly = $state(false);
+	let highlightShare = $state(0);
 	let query = $state('');
 	let visible = $state(60);
 	const nationalities = $derived(
@@ -155,13 +163,14 @@
 
 	<section class="map card">
 		<div class="map-toolbar">
-			<span>Color view</span>
-			<div class="seg map-toggle" role="group" aria-label="Graph color view">
-				<button aria-pressed={!extremesOnly} onclick={() => (extremesOnly = false)}>All players</button>
-				<button aria-pressed={extremesOnly} onclick={() => (extremesOnly = true)}>Top/bottom 10%</button>
+			<span>Highlight</span>
+			<div class="seg map-toggle" role="group" aria-label="Graph highlight percentage">
+				{#each HIGHLIGHTS as [value, label] (value)}
+					<button aria-pressed={highlightShare === value} onclick={() => (highlightShare = value)}>{label}</button>
+				{/each}
 			</div>
 		</div>
-		<MarketMap points={shown} activeSide={side} {extremesOnly} {domain} {selected} onselect={select} />
+		<MarketMap points={shown} population={lab.players} {highlightShare} {domain} {selected} onselect={select} />
 	</section>
 
 	<div class="detail">
@@ -292,7 +301,7 @@
 		height: 28px;
 	}
 	.map-toggle button {
-		padding: 0 10px;
+		padding: 0 8px;
 		font-size: 11px;
 		letter-spacing: 0;
 		text-transform: none;

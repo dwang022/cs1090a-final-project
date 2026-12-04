@@ -5,13 +5,13 @@
 
 	type Props = {
 		points: Player[];
+		population: Player[];
 		domain: [number, number];
-		activeSide: 1 | -1;
-		extremesOnly?: boolean;
+		highlightShare?: number;
 		selected?: Player | null;
 		onselect: (p: Player) => void;
 	};
-	let { points, domain, activeSide, extremesOnly = false, selected = null, onselect }: Props = $props();
+	let { points, population, domain, highlightShare = 0, selected = null, onselect }: Props = $props();
 
 	let width = $state(0);
 	const height = $derived(Math.round(Math.min(Math.max(width * 0.86, 320), 640)));
@@ -37,8 +37,17 @@
 	);
 
 	const valueSide = (p: Player): 1 | -1 => (p.est >= p.mv ? 1 : -1);
+	const signals = $derived.by(() => {
+		const ranked = [...population].sort((a, b) => b.ratio - a.ratio);
+		const count = highlightShare ? Math.max(1, Math.ceil(ranked.length * highlightShare)) : 0;
+		const result = new Map<number, 1 | -1>();
+		for (const p of ranked.slice(0, count)) result.set(p.id, 1);
+		for (const p of ranked.slice(-count)) result.set(p.id, -1);
+		return result;
+	});
+	const signal = (p: Player): 1 | -1 | 0 => signals.get(p.id) ?? 0;
 	const pointVerdict = (p: Player): 'up' | 'down' | 'neutral' =>
-		extremesOnly && p.flag === 0 ? 'neutral' : verdict(p.ratio);
+		highlightShare && signal(p) === 0 ? 'neutral' : highlightShare ? (signal(p) === 1 ? 'up' : 'down') : verdict(p.ratio);
 
 	$effect(() => {
 		if (!canvas || width === 0) return;
@@ -50,9 +59,9 @@
 		if (!ctx) return;
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.clearRect(0, 0, width, height);
-		if (extremesOnly) {
-			// Restore the original signal view: only the global top and bottom
-			// deciles use valuation colors; the middle 80% stays neutral.
+		if (highlightShare) {
+			// Highlight the selected global top and bottom shares while keeping
+			// every other filtered player visible as a neutral reference point.
 			for (const [flag, token, r, alpha] of [
 				[0, '--neutral', 2.05, 0.62],
 				[-1, '--down', 2.8, 0.98],
@@ -62,7 +71,7 @@
 				ctx.fillStyle = style.getPropertyValue(token).trim();
 				ctx.beginPath();
 				for (const p of points) {
-					if (p.flag !== flag) continue;
+					if (signal(p) !== flag) continue;
 					const px = x(p.mv);
 					const py = y(p.est);
 					ctx.moveTo(px + r, py);
@@ -71,24 +80,20 @@
 				ctx.fill();
 			}
 		} else {
-			// Draw the opposite side first and softly, then the active side. Global
-			// top/bottom-decile signals remain slightly larger on both sides.
-			for (const layerSide of [-activeSide, activeSide] as (1 | -1)[]) {
-				for (const strong of [false, true]) {
-					const r = strong ? 2.8 : 2.05;
-					ctx.globalAlpha =
-						layerSide === activeSide ? (strong ? 0.98 : 0.76) : strong ? 0.22 : 0.1;
-					ctx.fillStyle = style.getPropertyValue(layerSide === 1 ? '--up' : '--down').trim();
-					ctx.beginPath();
-					for (const p of points) {
-						if (valueSide(p) !== layerSide || (p.flag === layerSide) !== strong) continue;
-						const px = x(p.mv);
-						const py = y(p.est);
-						ctx.moveTo(px + r, py);
-						ctx.arc(px, py, r, 0, Math.PI * 2);
-					}
-					ctx.fill();
+			// In the all-player view, show both valuation sides equally rather than
+			// fading the side that is not selected in the list.
+			for (const layerSide of [-1, 1] as (1 | -1)[]) {
+				ctx.globalAlpha = 0.82;
+				ctx.fillStyle = style.getPropertyValue(layerSide === 1 ? '--up' : '--down').trim();
+				ctx.beginPath();
+				for (const p of points) {
+					if (valueSide(p) !== layerSide) continue;
+					const px = x(p.mv);
+					const py = y(p.est);
+					ctx.moveTo(px + 2.2, py);
+					ctx.arc(px, py, 2.2, 0, Math.PI * 2);
 				}
+				ctx.fill();
 			}
 		}
 		ctx.globalAlpha = 1;
