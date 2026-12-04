@@ -29,6 +29,10 @@ import common as c  # noqa: E402
 
 OUT = APP / "static" / "json"
 COUNTRY_CODES = json.loads((Path(__file__).with_name("country_codes.json")).read_text(encoding="utf-8"))
+COUNTRY_CODES["Namibia"] = "na"
+PROFILE_NATIONALITIES = json.loads(
+    (Path(__file__).with_name("player_nationalities.json")).read_text(encoding="utf-8")
+)
 SEASON = 2025
 FIRST_HISTORY = 2014
 KEYS = ["player_id", "season"]
@@ -195,7 +199,8 @@ def main():
 
     leagues = sorted(now.league.astype(str).map(c.short_league).unique())
     clubs = sorted(now.club_name.astype(str).unique())
-    nations = [nationalities(value) for value in now.country_of_citizenship]
+    nations = [PROFILE_NATIONALITIES.get(str(int(pid)), nationalities(value))
+               for pid, value in zip(now.player_id, now.country_of_citizenship)]
     players = {
         "id": now.player_id.astype(int).tolist(),
         "name": now.name.tolist(),
