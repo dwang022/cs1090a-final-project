@@ -45,38 +45,41 @@
 				<span>Age {Math.floor(player.age)}</span>
 			</div>
 			<div class="affiliations">
-				<span class="identity">
-					<img
-						class="club-logo"
-						src={`https://tmssl.akamaized.net/images/wappen/small/${player.clubId}.png`}
-						alt=""
-						aria-hidden="true"
-						loading="lazy"
-						decoding="async"
-						onerror={hideBrokenImage}
-					/>
-					{player.club}
-				</span>
-				<span class="dot" aria-hidden="true">·</span>
-				{#each nationalities as nationality, index (nationality.name)}
-					{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}
+				<div class="affiliation-line">
 					<span class="identity">
 						<img
-							class="flag"
-							src={`https://flagcdn.com/${nationality.code}.svg`}
+							class="club-logo"
+							src={`https://tmssl.akamaized.net/images/wappen/small/${player.clubId}.png`}
 							alt=""
 							aria-hidden="true"
 							loading="lazy"
 							decoding="async"
 							onerror={hideBrokenImage}
 						/>
-						{nationality.name}
+						{player.club}
 					</span>
-				{/each}
-				{#if showLeague}
-					<span class="dot" aria-hidden="true">·</span>
-					<span>{player.league}</span>
-				{/if}
+					{#if showLeague}
+						<span class="dot" aria-hidden="true">·</span>
+						<span>{player.league}</span>
+					{/if}
+				</div>
+				<div class="affiliation-line nationalities">
+					{#each nationalities as nationality, index (nationality.name)}
+						{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}
+						<span class="identity">
+							<img
+								class="flag"
+								src={`https://flagcdn.com/${nationality.code}.svg`}
+								alt=""
+								aria-hidden="true"
+								loading="lazy"
+								decoding="async"
+								onerror={hideBrokenImage}
+							/>
+							{nationality.name}
+						</span>
+					{/each}
+				</div>
 			</div>
 		</div>
 		<dl class="stats num">
@@ -158,11 +161,17 @@
 		gap: 5px;
 	}
 	.bio,
-	.affiliations {
+	.affiliation-line {
 		display: flex;
 		align-items: center;
 		flex-wrap: wrap;
 		gap: 4px 6px;
+	}
+	.affiliations {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 4px;
 	}
 	.bio {
 		color: var(--ink-2);
