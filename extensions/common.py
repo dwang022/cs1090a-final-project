@@ -1,7 +1,7 @@
-"""Shared helpers for the extension notebooks.
+"""Shared helpers for the extension notebooks and the combined milestone 3 notebook.
 
-Every notebook in this folder imports this module. It keeps the data paths,
-the baseline model and the chart style identical across notebooks.
+Every notebook in this folder imports this module, and so does milestone3_analysis.ipynb.
+It keeps the data paths, the baseline model and the chart style identical across notebooks.
 """
 from pathlib import Path
 import hashlib
@@ -11,6 +11,9 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.patches import Rectangle
+from scipy.optimize import Bounds, LinearConstraint, milp
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.metrics import r2_score
@@ -473,6 +476,33 @@ def compare_models(df, specs, make=make_hgb, target=TARGET):
     return pd.DataFrame(rows).set_index(["model", "split"])
 
 
+def score_rows(label, df, preds):
+    """Scores for predictions that are already made, one array per split, in the layout of compare_models."""
+    return pd.DataFrame([{"model": label, "split": split, **scores(df[test(df)][TARGET], preds[split])}
+                         for split, (train, test) in SPLITS.items()]).set_index(["model", "split"])
+
+
+def error_breakdown(df, error):
+    """Typical miss and bias of a model's errors within league, age, minutes and value groups.
+
+    error is the estimate minus the actual value on the log10 scale, indexed like df.
+    """
+    groups = {
+        "League": df.league.map(short_league),
+        "Age": pd.cut(df.age, [0, 21, 25, 29, 50], labels=["21 or under", "22 to 25", "26 to 29", "30 or over"]),
+        "Minutes played": pd.cut(df.minutes_played, [-1, 500, 1500, 2500, 10000],
+                                 labels=["Under 500", "500 to 1,500", "1,500 to 2,500", "2,500 or more"]),
+        "Actual value": pd.cut(df.market_value_eur, [0, 5e5, 2e6, 1e7, 1e10],
+                               labels=["Under €500k", "€500k to €2m", "€2m to €10m", "Over €10m"]),
+    }
+    out = {}
+    for name, key in groups.items():
+        g = error.groupby(key, observed=True)
+        out[name] = pd.DataFrame({"players": g.size(), "typical miss": 10 ** g.apply(lambda e: e.abs().median()),
+                                  "estimate ÷ actual": 10 ** g.median()})
+    return out
+
+
 def _cache_key(df, num, cat, extra=""):
     """A fingerprint of the rows, the input values and the model, so stale predictions are never reused."""
     cols = list(dict.fromkeys(["player_id", "season", TARGET] + list(num) + list(cat)))
@@ -580,6 +610,80 @@ def cluster_interval(frame, stat, reps=500, level=0.95, groups="player_id"):
         draws.append(stat(frame.iloc[np.concatenate([index[i] for i in pick])]))
     tail = 100 * (1 - level) / 2
     return tuple(np.percentile(draws, [tail, 100 - tail]))
+
+
+# ---------------------------------------------------------------- value ranges
+
+def conformal_quantile(errors, level=0.8):
+    """The error size that the given share of players stayed within, with the usual finite-sample correction."""
+    n = len(errors)
+    return np.quantile(errors, min(1.0, np.ceil((n + 1) * level) / n))
+
+
+def value_ranges(d, season, level=0.8):
+    """Value ranges for one season, corrected with the one-season-ahead errors of the season before.
+
+    d holds season-by-season estimates in est and quantile predictions in q10 and q90. The simple
+    range gives every player the same margin around the estimate. The quantile range widens the
+    quantile predictions by a small conformal correction, so each player gets a range of their own.
+    """
+    last, now = d[d.season == season - 1], d[d.season == season].copy()
+    margin = conformal_quantile(np.abs(last[TARGET] - last.est), level)
+    fix = conformal_quantile(np.maximum(last.q10 - last[TARGET], last[TARGET] - last.q90), level)
+    now["simple_inside"] = (now[TARGET] - now.est).abs() <= margin
+    now["simple_width"] = 10 ** (2 * margin)
+    now["lo"], now["hi"] = now.q10 - fix, now.q90 + fix
+    now["inside"] = (now[TARGET] >= now.lo) & (now[TARGET] <= now.hi)
+    now["width"] = 10 ** (now.hi - now.lo)
+    return now
+
+
+# ---------------------------------------------------------------- best XI
+
+SLOT = {"Goalkeeper": "Goalkeeper", "Centre-Back": "Centre-back", "Left-Back": "Left-back",
+        "Right-Back": "Right-back", "Defensive Midfield": "Midfield", "Central Midfield": "Midfield",
+        "Attacking Midfield": "Midfield", "Left Midfield": "Midfield", "Right Midfield": "Midfield",
+        "Left Winger": "Winger", "Right Winger": "Winger", "Centre-Forward": "Striker", "Second Striker": "Striker"}
+FORMATION = {"Goalkeeper": 1, "Centre-back": 2, "Left-back": 1, "Right-back": 1, "Midfield": 3, "Winger": 2, "Striker": 1}
+
+
+def xi_candidates(df, season, max_age=None):
+    """Regular starters of one season who have a model estimate in pred and a place in the formation."""
+    pool = df[(df.season == season) & (df.minutes_played >= 1500) & df.sub_position.isin(list(SLOT)) & df.pred.notna()]
+    if max_age is not None:
+        pool = pool[pool.age <= max_age]
+    return pool.assign(slot=pool.sub_position.map(SLOT), model_value=10 ** pool.pred).reset_index(drop=True)
+
+
+def best_xi(pool, budget, score, max_per_club=2):
+    """The 4-3-3 with the highest total score whose total Transfermarkt value fits the budget."""
+    rows = [(pool.slot == slot).astype(float).values for slot in FORMATION]
+    lower = list(FORMATION.values())
+    upper = list(FORMATION.values())
+    rows.append(pool.market_value_eur.values.astype(float))
+    lower.append(0)
+    upper.append(budget)
+    clubs = pd.get_dummies(pool.club_id).T.values.astype(float)
+    matrix = np.vstack(rows + [clubs])
+    lower += [0] * len(clubs)
+    upper += [max_per_club] * len(clubs)
+    res = milp(-np.asarray(score, dtype=float), constraints=LinearConstraint(matrix, lower, upper),
+               integrality=np.ones(len(pool)), bounds=Bounds(0, 1))
+    return pool[res.x > 0.5] if res.success else None
+
+
+def expensive_xis(pool, budget, orders=10):
+    """The most expensive XI under the budget, solved again for several row orders.
+
+    Transfermarkt values are round numbers, so many XIs share the top cost. The solver returns
+    one of them depending on the row order, so we keep the XIs that different orders give.
+    """
+    rng = np.random.default_rng(RNG)
+    teams = []
+    for _ in range(orders):
+        shuffled = pool.sample(frac=1, random_state=int(rng.integers(1e9))).reset_index(drop=True)
+        teams.append(best_xi(shuffled, budget, shuffled.market_value_eur))
+    return teams
 
 
 # ---------------------------------------------------------------- formatting
@@ -690,5 +794,107 @@ def plot_gains(gains, title):
     ax.set_ylim(len(gains) - 0.4, -0.7)
     ax.grid(axis="y", visible=False)
     ax.set(title=title, xlabel="Gain in R² on 2025, with a 95% bootstrap interval over the 2025 players")
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_breakdown(tables, title):
+    """The output of error_breakdown, one panel per grouping, with the typical miss as a dot and the bias next to it."""
+    fig, axes = plt.subplots(1, 4, figsize=(15, 4.6), sharex=True, gridspec_kw={"wspace": 0.75})
+    for ax, (name, table) in zip(axes, tables.items()):
+        if name == "League":
+            table = table.sort_values("typical miss")
+        y = np.arange(len(table))
+        dot(ax, table["typical miss"], y, zorder=3)
+        for yy, miss, ratio in zip(y, table["typical miss"], table["estimate ÷ actual"]):
+            ax.annotate(f"×{miss:.2f}, est ÷ actual {ratio:.2f}", (miss, yy), xytext=(8, 0),
+                        textcoords="offset points", va="center", color=INK2, fontsize=8)
+        ax.set_yticks(y, table.index)
+        ax.invert_yaxis()
+        ax.grid(axis="y", visible=False)
+        ax.set_title(name, fontsize=10.5)
+        ax.set_xlabel("Typical miss, as a factor")
+    axes[0].set_xlim(1.3, max(t["typical miss"].max() for t in tables.values()) + 0.9)
+    fig.suptitle(title, x=0.01, y=1.02, ha="left", fontsize=12, fontweight="semibold", color=INK)
+    plt.show()
+
+
+def plot_shap_summary(shap_values, df, title, top=12):
+    """A SHAP summary plot: one row per input, one dot per player, colored by the value of the input.
+
+    shap_values has one column per input on the log10 scale and the same index as df.
+    Categorical inputs have no low or high, so their dots are gray.
+    """
+    order = shap_values.abs().mean().sort_values(ascending=False).head(top)
+    low_high = LinearSegmentedColormap.from_list("low_high", [BLUE, LIGHT_GRAY, ORANGE])
+    rng = np.random.default_rng(RNG)
+    fig, ax = plt.subplots(figsize=(9, 0.42 * len(order) + 1.2))
+    points = None
+    for yy, name in enumerate(order.index):
+        jitter = yy + rng.uniform(-0.3, 0.3, len(df))
+        if pd.api.types.is_numeric_dtype(df[name]):
+            points = ax.scatter(shap_values[name], jitter, s=4, c=df[name].rank(pct=True), cmap=low_high,
+                                alpha=0.6, linewidths=0, vmin=0, vmax=1)
+        else:
+            ax.scatter(shap_values[name], jitter, s=4, color=GRAY, alpha=0.35, linewidths=0)
+    ax.axvline(0, color=GRAY, linewidth=1, zorder=0)
+    ax.set_yticks(range(len(order)), [f"{name}  ({v:.3f})" for name, v in order.items()])
+    ax.invert_yaxis()
+    ax.grid(axis="y", visible=False)
+    ticks = [0.2, 0.5, 1, 2, 5]
+    ax.set_xticks(np.log10(ticks), [f"×{t:g}" for t in ticks])
+    bar = fig.colorbar(points, ax=ax, ticks=[0, 1], pad=0.02, aspect=30)
+    bar.ax.set_yticklabels(["low", "high"])
+    bar.set_label("Value of the input, categories in gray", color=INK2)
+    bar.outline.set_visible(False)
+    ax.set(title=title, xlabel="Effect on the estimate, with the average size of the effect in log10 next to each input")
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_effects(ax, effect, title, xlabel):
+    """Horizontal bars for additive effects on the log10 scale, labelled as multipliers."""
+    y = np.arange(len(effect))
+    ax.barh(y, effect.values, color=[BLUE if v >= 0 else RED for v in effect.values], height=0.55)
+    for yy, v in zip(y, effect.values):
+        ax.annotate(f"×{10 ** v:.2f}", (v, yy), xytext=(4 if v >= 0 else -4, 0), textcoords="offset points",
+                    ha="left" if v >= 0 else "right", va="center", color=INK2, fontsize=8.5)
+    ax.axvline(0, color=GRAY, linewidth=1)
+    ax.set_yticks(y, effect.index)
+    ax.invert_yaxis()
+    ax.grid(axis="y", visible=False)
+    span = np.abs(effect.values).max() * 1.5
+    ax.set_xlim(-span, span)
+    ax.set_xticks([])
+    ax.set_title(title, fontsize=10.5)
+    ax.set_xlabel(xlabel)
+
+
+def plot_pitch(xi, title):
+    """An XI from best_xi drawn on a pitch, with each player's cost and model estimate."""
+    spots = {"Goalkeeper": [(50, 9)], "Left-back": [(14, 31)], "Centre-back": [(37, 27), (63, 27)],
+             "Right-back": [(86, 31)], "Midfield": [(25, 58), (50, 43), (75, 58)],
+             "Winger": [(15, 74), (85, 74)], "Striker": [(50, 91)]}
+    side = {"Left Winger": 0, "Right Winger": 1, "Left Midfield": 0, "Defensive Midfield": 1,
+            "Central Midfield": 1, "Attacking Midfield": 1, "Right Midfield": 2}
+    fig, ax = plt.subplots(figsize=(7.5, 9.2))
+    ax.add_patch(Rectangle((0, 0), 100, 100, fill=False, edgecolor=LIGHT_GRAY, linewidth=1))
+    ax.plot([0, 100], [50, 50], color=LIGHT_GRAY, linewidth=1)
+    for y0, h in [(0, 18), (82, 18)]:
+        ax.add_patch(Rectangle((22, y0), 56, h, fill=False, edgecolor=LIGHT_GRAY, linewidth=1))
+    for slot, places in spots.items():
+        players = xi[xi.slot == slot].copy()
+        players["side"] = players.sub_position.map(side).fillna(1)
+        players = players.sort_values("side")
+        for (x, y), (_, p) in zip(places, players.iterrows()):
+            dot(ax, [x], [y], size=13, zorder=3)
+            ax.text(x, y + 3.6, p["name"], ha="center", va="bottom", fontsize=9.5, color=INK, fontweight="semibold")
+            ax.text(x, y - 3.6, f"{short_league(p.league)}, costs {euros(p.market_value_eur)}",
+                    ha="center", va="top", fontsize=8.5, color=INK2)
+            ax.text(x, y - 6.6, f"model {euros(p.model_value)}", ha="center", va="top", fontsize=8.5, color=INK2)
+    ax.set_xlim(-2, 102)
+    ax.set_ylim(-4, 104)
+    ax.axis("off")
+    ax.set_title(title, loc="left")
     plt.tight_layout()
     plt.show()
