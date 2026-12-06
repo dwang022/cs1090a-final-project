@@ -1,0 +1,15 @@
+# Python 3.11 or newer, no GPU needed. Install with: pip install -r requirements.txt
+# The version after each # is the one the saved outputs were produced with.
+pandas>=2.2,<3        # 2.3.3
+numpy                 # 2.4.6
+scipy                 # 1.17.1
+scikit-learn>=1.4     # 1.9.1
+matplotlib            # 3.11.2
+seaborn               # 0.13.2
+pyarrow               # 26.0.1
+statsmodels           # 0.15.0
+lightgbm>=4.0         # 4.7.0
+interpret-core>=0.7   # 0.7.8
+ipykernel
+nbconvert
+kagglehub             # only for milestone2_data.ipynb, to download the raw data when data/ is empty

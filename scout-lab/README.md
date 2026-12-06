@@ -1,10 +1,10 @@
 # Scout Lab
 
-Scout Lab is the website for the project. It shows every 2025/26 player's value from the final model in notebook 03, the hidden-gem flags and the Best XI on a budget.
+Scout Lab is the website for the project. It shows every 2025/26 player's value from the final model (section 11 of `cs1090a_ms4_main_group77.ipynb`), the hidden-gem flags and the Best XI on a budget.
 
 - The site never runs a model. It only shows the numbers that `scripts/export_data.py` writes into `static/json`, so it needs no server and no Python once it is deployed.
 - The market page plots every player's model value against their Transfermarkt value. Players above the line are undervalued by the model's reading, and the top and bottom 10% by gap are colored.
-- Each player card shows the 80% value range from notebook 06, a breakdown of the estimate by input group, the season-by-season history and cheaper players with a similar profile.
+- Each player card shows the 80% value range from the final model (section 15 of the main notebook), a breakdown of the estimate by input group, the season-by-season history and cheaper players with a similar profile.
 - The Best XI page solves the 4-3-3 from notebook 08 for every budget on the slider, with at most two players per club.
 
 ## How to read the colors

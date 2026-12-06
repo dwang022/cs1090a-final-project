@@ -1,6 +1,8 @@
 # Extensions to the project
 
-This folder builds on milestones 2 and 3. Every notebook here is new, and the group's original notebooks are unchanged.
+This folder builds on milestones 2 and 3. The ten notebooks here are the working notebooks behind Part B of `cs1090a_ms4_main_group77.ipynb`, which condenses them.
+
+> **Read this first.** The saved outputs of these notebooks, and the key results listed below, come from the cleaned table and the model settings as they were at Milestone 3. Since then two problems in the cleaned table have been fixed in `milestone2_data.ipynb`, the final model's settings come from a random search, and the value ranges, hidden-gem test and Best XI use the final model. **The current numbers are in `cs1090a_ms4_main_group77.ipynb`**, where the final model reaches an R² of 0.906 on 2025. The notebooks here still run against the current table and `common.py`, and rerunning one gives numbers close to the main notebook's and not the ones printed below.
 
 - The notebooks sit in four folders that follow the order of the work, from new inputs to models, Scout Lab features and insights.
 - They are numbered in reading order across the folders, so a notebook can point to an earlier one by its number.
@@ -49,37 +51,38 @@ Scout Lab would run on the stats-only model from notebook 03. It estimates a pla
 | Target | Log10 of the player's last Transfermarkt value on or before 30 June |
 | Inputs | The 26 milestone 3 inputs plus the four groups from notebook 01, for 43 in total |
 | Method | LightGBM, with league, position, sub-position and foot as categories |
+| Settings | The winner of a random search over 40 settings, each fitted on 2012 to 2022 and scored on 2023 (`lightgbm_search` in common.py) |
 | Training | Every season before the one being estimated, with the number of trees chosen using 2023 as the stopping season |
-| Accuracy | R² of 0.900 on 2025, with a typical miss of a factor of 1.34 |
+| Accuracy | R² of 0.906 on 2025 in the main notebook, with a typical miss of a factor of 1.34 |
 
 Scout Lab would build everything it shows on these estimates.
 
 | Output | How it is built | Notebook |
 |---|---|---|
 | Estimated value | The model's prediction | 03 |
-| 80% value range | Low and high quantile models with a conformal correction from the previous season | 06 |
+| 80% value range | Low and high quantile models with a conformal correction from the previous season | 06, and section 15 of the main notebook for the final model |
 | Reasons | An exact Shapley breakdown of the estimate by input group | 06 |
 | Hidden-gem flag | The top 10% of players by how far the estimate sits above the actual value, read alongside age | 07 |
 | Best XI | The 4-3-3 with the highest total estimate within a budget | 08 |
 
-- Notebooks 06 to 08 still run on the milestone 3 model, so their results compare directly with the earlier work.
-- Notebook 03 shows that the final model makes the ranges tighter and the hidden-gem flag slightly better, so switching the three feature notebooks to it is the last step.
+- Notebooks 06 to 08 run on the milestone 3 model, so their results compare directly with the earlier work.
+- Sections 15 to 17 of the main notebook repeat the three features on the final model, with the milestone 3 model as the comparison.
 - The model with past values in notebook 04 suits questions about how values move from one season to the next and is never used to flag hidden gems.
 - The glass-box model in notebook 05 is a readable check on the final model rather than a replacement.
 
 ## How to run
 
 1. Download the Kaggle data into the data folder, as the main README explains. These notebooks need the match tables, not just the cleaned table.
-2. Install the packages in requirements.txt, for example with `uv pip install -r extensions/requirements.txt` inside a Python 3.11 environment.
-3. Open a notebook and run all cells. Each notebook finds common.py in this folder on its own, and each takes under five minutes on a laptop CPU with no GPU needed.
+2. Install the packages in the requirements.txt at the top of the repository, for example with `uv pip install -r requirements.txt` inside a Python 3.11 environment.
+3. Open a notebook and run all cells. Each notebook finds common.py in this folder on its own. Most take a few minutes on a laptop CPU with no GPU needed, and the ones that fit the final model several times (02 and 04) or the glass-box model (05) take longer.
 
 The first run stores season-by-season predictions in the cache folder so that later notebooks can reuse them. Git ignores that folder.
 
 ## Things to know
 
-- **The numbers come from the cleaned table as committed in the repository.** The Kaggle data is updated weekly, so rebuilding the cleaned table from a newer download shifts the results slightly.
+- **The printed numbers come from the cleaned table as it was at Milestone 3.** See the note at the top. The Kaggle data is also updated weekly, so rebuilding the cleaned table from a newer download shifts the results slightly.
 - **Every test respects the leakage guardrail.** The new inputs count only matches played up to each player's valuation date, every model and backtest trains only on earlier seasons, and growth into the 2025 test season is never used to choose anything.
 - **Growth backtests lose the players who leave the data.** Between a fifth and a quarter of the players flagged as hidden gems have no Transfermarkt value a season later, nearly twice the share among all players, and most of them are never valued again. Every backtest therefore sets its flags before anyone's future is known, reports the share of picks with no next value and shows the result if each of those players lost half their value.
 - **Small differences come with intervals.** Comparisons between flags, rules and models report bootstrap intervals, and several small differences, such as the stricter hidden-gem rule against the plain one, turn out to be within chance.
-- **The cleaned table from milestone 2 has two small problems that every model here inherits.** Its season totals also count matches played after the valuation date, mostly in 2013 to 2015 and 2019. About 1% of rows also sit at clubs that were outside our 14 leagues that season but carry the club's current league, which quietly reveals later promotions. Fixing the totals changes the milestone 3 model's R² on 2025 by about 0.001, and relabelling those rows lowers it by about 0.005. Both fixes belong in milestone2_data.ipynb, and neither changes any comparison in this folder.
+- **The cleaned table had two problems when these notebooks were run, and both are now fixed in milestone2_data.ipynb.** Its season totals also counted matches played after the valuation date (7.5% of appearances, mostly in 2013 to 2015 and 2019), and about 1% of rows sat at clubs that were outside our 14 leagues that season but carried the club's current league, which quietly revealed later promotions. The saved outputs here predate the fixes. On the fixed table the milestone 3 model's R² on 2025 is 0.832, against 0.830 before.
 - **All inputs are built in common.py.** Notebooks 01 and 02 describe them, and every other notebook loads them from there.

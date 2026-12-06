@@ -1,7 +1,8 @@
-"""Shared helpers for the extension notebooks and the combined milestone 3 notebook.
+"""Shared helpers for the main notebook, cs1090a_ms4_main_group77.ipynb, and the extension notebooks.
 
-Every notebook in this folder imports this module, and so does milestone3_analysis.ipynb.
-It keeps the data paths, the baseline model and the chart style identical across notebooks.
+The main notebook imports this module as c. It holds the code that builds the model inputs from
+the raw Kaggle tables, the model wrappers, the random searches, the backtests and the chart style,
+so the notebook itself can stay close to the analysis.
 """
 from pathlib import Path
 import hashlib
@@ -23,12 +24,13 @@ from sklearn.preprocessing import OrdinalEncoder
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DATA = ROOT / "data"
-CACHE = HERE / "cache"
+CLEAN = ROOT / "clean"  # the cleaned table and the tables built from the raw files
+CACHE = HERE / "cache"  # search results and season-by-season predictions, rebuilt on demand
 RNG = 109
 
 TARGET = "log_market_value"
 
-# The stats-only inputs of milestone3_analysis.ipynb, kept identical
+# The stats-only inputs of the milestone 3 model, kept identical
 NUM = ["age", "height_in_cm", "n_apps", "minutes_played", "goals", "assists",
        "yellow_cards", "red_cards", "league_apps", "league_minutes", "league_goals",
        "league_assists", "intl_apps", "intl_minutes", "goals_per90", "assists_per90",
@@ -41,15 +43,36 @@ BIG5 = ["England: premier-league", "Spain: laliga", "Italy: serie-a",
 
 # ---------------------------------------------------------------- data
 
-def load_seasons():
-    """Load the cleaned player-season table from milestone2_data.ipynb.
+def _seasons_path():
+    """Where the cleaned table is. The PLAYER_SEASONS environment variable can point to another copy."""
+    return Path(os.environ.get("PLAYER_SEASONS", CLEAN / "player_seasons.parquet"))
 
-    The PLAYER_SEASONS environment variable can point to another copy of the table.
-    """
-    path = os.environ.get("PLAYER_SEASONS", ROOT / "clean" / "player_seasons.parquet")
-    df = pd.read_parquet(path)
+
+def load_seasons():
+    """Load the cleaned player-season table from milestone2_data.ipynb."""
+    df = pd.read_parquet(_seasons_path())
     df["log_prev_value"] = np.log10(df["prev_market_value_eur"])
     return df
+
+
+def _stored(name, build):
+    """Read a table that is built from the raw Kaggle files from clean/, or build it and store it there.
+
+    The raw files are too large to hand in, so the tables the main notebook needs are stored next
+    to the cleaned table and the notebook runs without data/. The file name carries a fingerprint
+    of the cleaned table, so a table stored for an older version of it is never read by mistake.
+    """
+    fingerprint = hashlib.md5(_seasons_path().read_bytes()).hexdigest()[:12]
+    path = CLEAN / f"{name}_{fingerprint}.parquet"
+    if path.exists():
+        return pd.read_parquet(path)
+    if not (DATA / "games.csv").exists():
+        raise FileNotFoundError(
+            f"{path.name} is not in clean/ and the raw Kaggle tables are not in data/. Download "
+            "https://www.kaggle.com/datasets/davidcariboo/player-scores and unzip it into data/ to rebuild it.")
+    out = build()
+    out.to_parquet(path, index=False)
+    return out
 
 
 def short_league(name):
@@ -62,19 +85,22 @@ def short_league(name):
 def club_leagues(df):
     """The league each club played in, season by season, read from its domestic league matches.
 
-    The league column of the cleaned table describes each club as it is today, so a club
-    promoted in 2023 would otherwise count as a top-flight club in every earlier season.
+    The cleaned table labels its own rows the same way since the fix in milestone2_data.ipynb.
+    This function covers every club, including buying clubs that have no row in the table.
     Clubs outside the leagues we cover get no league.
     """
-    games = pd.read_csv(DATA / "games.csv", usecols=["game_id", "season", "competition_type", "competition_id"])
-    cg = pd.read_csv(DATA / "club_games.csv", usecols=["game_id", "club_id"])
-    g = cg.merge(games[games.competition_type == "domestic_league"], on="game_id")
-    comp = (g.groupby(["club_id", "season"])["competition_id"]
-              .agg(lambda s: s.mode().iat[0]).reset_index())
-    names = df.dropna(subset=["league"]).drop_duplicates("domestic_competition_id").set_index(
-        "domestic_competition_id")["league"]
-    comp["league"] = comp["competition_id"].map(names)
-    return comp.dropna(subset=["league"])[["club_id", "season", "league"]]
+    def build():
+        games = pd.read_csv(DATA / "games.csv", usecols=["game_id", "season", "competition_type", "competition_id"])
+        cg = pd.read_csv(DATA / "club_games.csv", usecols=["game_id", "club_id"])
+        g = cg.merge(games[games.competition_type == "domestic_league"], on="game_id")
+        comp = (g.groupby(["club_id", "season"])["competition_id"]
+                  .agg(lambda s: s.mode().iat[0]).reset_index())
+        names = df.dropna(subset=["league"]).drop_duplicates("domestic_competition_id").set_index(
+            "domestic_competition_id")["league"]
+        comp["league"] = comp["competition_id"].map(names)
+        return comp.dropna(subset=["league"])[["club_id", "season", "league"]].reset_index(drop=True)
+
+    return _stored("club_leagues", build)
 
 
 def load_transfers():
@@ -85,38 +111,42 @@ def load_transfers():
     is a normal permanent transfer. A move back that carries a fee, such as a
     buy-back or a permanent deal after a loan, is a real transfer and is kept.
     """
-    t = pd.read_csv(DATA / "transfers.csv", low_memory=False)
-    t["date"] = pd.to_datetime(t["transfer_date"], errors="coerce")
-    yy = pd.to_numeric(t["transfer_season"].str[:2], errors="coerce")
-    t["season"] = np.where(yy > 50, 1900 + yy, 2000 + yy)
-    t["fee"] = pd.to_numeric(t["transfer_fee"], errors="coerce")
-    t = t.sort_values(["player_id", "date"]).reset_index(drop=True)
-    cols = ["from_club_id", "to_club_id", "date"]
-    prev = t.groupby("player_id")[cols].shift(1)
-    nxt = t.groupby("player_id")[cols].shift(-1)
-    no_fee = t["fee"].fillna(0) == 0
-    next_no_fee = t.groupby("player_id")["fee"].shift(-1).fillna(0) == 0
-    back = ((prev.from_club_id == t.to_club_id) & (prev.to_club_id == t.from_club_id)
-            & ((t.date - prev.date).dt.days <= 400) & no_fee)
-    out = ((nxt.from_club_id == t.to_club_id) & (nxt.to_club_id == t.from_club_id)
-           & ((nxt.date - t.date).dt.days <= 400) & next_no_fee)
-    t["loan_leg"] = back | out
-    t["window"] = np.where(t.date.dt.month.isin([12, 1, 2, 3]), "winter", "summer")
-    return t
+    def build():
+        t = pd.read_csv(DATA / "transfers.csv", low_memory=False)
+        t["date"] = pd.to_datetime(t["transfer_date"], errors="coerce")
+        yy = pd.to_numeric(t["transfer_season"].str[:2], errors="coerce")
+        t["season"] = np.where(yy > 50, 1900 + yy, 2000 + yy)
+        t["fee"] = pd.to_numeric(t["transfer_fee"], errors="coerce")
+        t = t.sort_values(["player_id", "date"]).reset_index(drop=True)
+        cols = ["from_club_id", "to_club_id", "date"]
+        prev = t.groupby("player_id")[cols].shift(1)
+        nxt = t.groupby("player_id")[cols].shift(-1)
+        no_fee = t["fee"].fillna(0) == 0
+        next_no_fee = t.groupby("player_id")["fee"].shift(-1).fillna(0) == 0
+        back = ((prev.from_club_id == t.to_club_id) & (prev.to_club_id == t.from_club_id)
+                & ((t.date - prev.date).dt.days <= 400) & no_fee)
+        out = ((nxt.from_club_id == t.to_club_id) & (nxt.to_club_id == t.from_club_id)
+               & ((nxt.date - t.date).dt.days <= 400) & next_no_fee)
+        t["loan_leg"] = back | out
+        t["window"] = np.where(t.date.dt.month.isin([12, 1, 2, 3]), "winter", "summer")
+        return t
+
+    return _stored("transfers", build)
 
 
 # ---------------------------------------------------------------- extra inputs
-# Notebook 01 describes the match and club inputs and notebook 02 the past-value inputs.
-# The logic lives here so that every notebook builds them the same way in one line.
+# Section 10 of the main notebook describes the match and club inputs and section 13 the past-value
+# inputs (extension notebooks 01 and 02 go into more detail). The logic lives here so that every
+# notebook builds them the same way in one line.
 
 MATCH = ["starts", "start_share", "unused_share", "captain_share", "injury_exits", "games_missed_injury"]
 CONTEXT = ["league_step", "new_league", "new_club", "first_europe"]
 TEAM_RESULTS = ["table_rank", "win_rate", "goal_diff_per_game", "club_europe_games", "team_minutes_share"]
 TEAM_SQUAD = ["club_level_prev", "club_top_prev"]
 TEAM = TEAM_RESULTS + TEAM_SQUAD
-ALL_INPUTS = NUM + TEAM + MATCH + CONTEXT  # every stats-only input, used by notebooks 03 and 05
+ALL_INPUTS = NUM + TEAM + MATCH + CONTEXT  # every stats-only input, the 43 inputs of the final model
 
-# Past-value inputs from notebook 02, used only by the model with past values in notebook 04
+# Past-value inputs, used only by the model with past values (section 13 of the main notebook)
 HISTORY = ["log_last_known", "log_peak_prev", "n_vals_prev", "years_valued", "prev_staleness",
            "log_value_18m", "log_value_2ago", "trend_6m", "trend_12m", "below_peak"]
 FEES = ["moves_this_season", "log_fee_this_season", "log_last_fee", "years_since_fee"]
@@ -277,8 +307,16 @@ def add_team_inputs(df):
 
 
 def load_with_all_inputs():
-    """The player-season table with every new stats-only input from notebook 01."""
+    """The player-season table with every new stats-only input from notebook 01, built from the raw files."""
     return add_team_inputs(add_context_inputs(add_match_inputs(load_seasons())))
+
+
+def load_model_table():
+    """The table the main notebook models, stored in clean/ so that it loads without the raw files.
+
+    It is the cleaned table with every stats-only input, the past-value inputs and the leaver flags.
+    """
+    return _stored("model_table", lambda: add_leavers(add_past_value_inputs(load_with_all_inputs())))
 
 
 def add_past_value_inputs(df):
@@ -395,8 +433,29 @@ def make_hgb(num, cat, **kwargs):
     return Pipeline([("pre", pre), ("model", model)])
 
 
-LGB_PARAMS = dict(learning_rate=0.03, num_leaves=63, min_child_samples=40, subsample=0.8, subsample_freq=1,
-                  colsample_bytree=0.8, cat_smooth=20, min_data_per_group=50, random_state=RNG, verbose=-1)
+LGB_FIXED = dict(subsample_freq=1, cat_smooth=20, min_data_per_group=50, random_state=RNG, verbose=-1)
+
+# The settings we first picked by hand, kept as the first candidate of the search
+LGB_HAND_PICKED = dict(learning_rate=0.03, num_leaves=63, min_child_samples=40, subsample=0.8,
+                       colsample_bytree=0.8, reg_lambda=0.0)
+
+# The final model's settings, the winner of lightgbm_search with every stats-only input.
+# Section 11 of the main notebook runs the search and checks that it still picks these.
+LGB_TUNED = dict(learning_rate=0.02, num_leaves=31, min_child_samples=20, subsample=0.8,
+                 colsample_bytree=0.8, reg_lambda=20.0)
+LGB_PARAMS = {**LGB_TUNED, **LGB_FIXED}
+
+# Candidate values for the random searches. Every candidate is fitted on 2012 to 2022 and scored on 2023.
+LGB_SPACE = {"learning_rate": [0.02, 0.03, 0.05, 0.08], "num_leaves": [15, 31, 63, 127],
+             "min_child_samples": [10, 20, 40, 80], "subsample": [0.6, 0.8, 1.0],
+             "colsample_bytree": [0.5, 0.65, 0.8, 1.0], "reg_lambda": [0.0, 1.0, 5.0, 20.0]}
+HGB_SPACE = {"learning_rate": [0.05, 0.08, 0.12, 0.2], "max_leaf_nodes": [15, 31, 63, 127],
+             "min_samples_leaf": [10, 20, 40, 80], "max_features": [0.5, 0.65, 0.8, 1.0],
+             "l2_regularization": [0.0, 1.0, 5.0, 20.0]}
+HGB_DEFAULT = dict(learning_rate=0.05, max_leaf_nodes=31, min_samples_leaf=20, max_features=1.0,
+                   l2_regularization=0.0)  # the milestone 3 settings, kept as the first candidate
+MAX_TREES = 8000  # upper limit for LightGBM, where early stopping picks the number of trees
+HGB_MAX_TREES = 2100  # upper limit for scikit-learn boosting, where we stop early by hand
 
 
 def lightgbm_frame(df):
@@ -407,32 +466,137 @@ def lightgbm_frame(df):
     return out
 
 
-def lightgbm_fit(lg, num, y=None, rows=None):
+def _lightgbm_probe(lg, X, y, inner, stop, params):
+    """Fit on the inner seasons with 2023 as the stopping season and return the fitted model."""
+    import warnings
+    import lightgbm as lgb
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=".*eval_set.*")
+        return lgb.LGBMRegressor(**params, n_estimators=MAX_TREES).fit(
+            lg.loc[inner, X], y[inner], eval_set=[(lg.loc[stop, X], y[stop])],
+            callbacks=[lgb.early_stopping(150, verbose=False)])
+
+
+def lightgbm_fit(lg, num, y=None, rows=None, params=None):
     """Fit LightGBM for both scoring seasons and return the predictions and models by split.
 
     The number of trees is picked on seasons up to 2022 with 2023 as the stopping season,
     so neither scoring season is used for tuning. y and rows allow a different target or
-    a subset of rows, such as predicting the change in value.
+    a subset of rows, such as predicting the change in value. params replaces LGB_PARAMS,
+    for example to fit a quantile instead of the average.
     """
-    import warnings
     import lightgbm as lgb
 
     X = num + CAT
     y = lg[TARGET] if y is None else y
     rows = pd.Series(True, index=lg.index) if rows is None else rows
+    params = LGB_PARAMS if params is None else params
     inner, stop = rows & (lg.season <= 2022), rows & (lg.season == 2023)
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message=".*eval_set.*")
-        probe = lgb.LGBMRegressor(**LGB_PARAMS, n_estimators=8000).fit(
-            lg.loc[inner, X], y[inner], eval_set=[(lg.loc[stop, X], y[stop])],
-            callbacks=[lgb.early_stopping(150, verbose=False)])
-    trees = int(probe.best_iteration_ * 1.1)
+    trees = int(_lightgbm_probe(lg, X, y, inner, stop, params).best_iteration_ * 1.1)
     preds, models = {}, {}
     for split, (train, test) in SPLITS.items():
         fit_rows = rows & train(lg)
-        models[split] = lgb.LGBMRegressor(**LGB_PARAMS, n_estimators=trees).fit(lg.loc[fit_rows, X], y[fit_rows])
+        models[split] = lgb.LGBMRegressor(**params, n_estimators=trees).fit(lg.loc[fit_rows, X], y[fit_rows])
         preds[split] = models[split].predict(lg.loc[test(lg), X])
     return preds, models
+
+
+def lightgbm_quantiles(lg, num, level=0.8):
+    """Low and high quantile predictions of LightGBM for 2024 and 2025, in the columns q10 and q90.
+
+    Each quantile is its own model with the final model's settings. As in lightgbm_fit, 2024 is
+    predicted from seasons up to 2023 and 2025 from seasons up to 2024, so value_ranges can
+    correct the 2025 ranges with the 2024 errors.
+    """
+    tail = (1 - level) / 2
+    q = {name: lightgbm_fit(lg, num, params={**LGB_PARAMS, "objective": "quantile", "alpha": alpha})[0]
+         for name, alpha in [("q10", tail), ("q90", 1 - tail)]}
+    parts = [lg.loc[test(lg), ["player_id", "season"]].assign(q10=q["q10"][split], q90=q["q90"][split])
+             for split, (train, test) in SPLITS.items()]
+    return pd.concat(parts, ignore_index=True)
+
+
+# ---------------------------------------------------------------- tuning
+
+def sample_settings(space, n, first=()):
+    """n different settings drawn at random from the candidate values, after the ones given in first."""
+    rng = np.random.default_rng(RNG)
+    out = [dict(s) for s in first]
+    while len(out) < n:
+        setting = {name: values[int(rng.integers(len(values)))] for name, values in space.items()}
+        if setting not in out:
+            out.append(setting)
+    return out
+
+
+def best_setting(search, space):
+    """The top row of a search table as a dict of settings, with the types the model expects."""
+    return {name: type(values[0])(search.iloc[0][name]) for name, values in space.items()}
+
+
+def _search(name, df, num, space, first, n, score_one):
+    """Score n settings with score_one and return them best first.
+
+    Every result is saved to the cache folder as soon as it is ready, so an interrupted search
+    carries on where it stopped and a longer search reuses the settings already scored.
+    """
+    settings = sample_settings(space, n, first)
+    path = CACHE / f"{name}_{_cache_key(df, num, CAT, repr(sorted(space.items())))}.parquet"
+    rows = pd.read_parquet(path).to_dict("records") if path.exists() else []
+    X, inner, stop = num + CAT, df.season <= 2022, df.season == 2023
+    CACHE.mkdir(exist_ok=True)
+    for setting in settings:
+        if not any(all(row[key] == value for key, value in setting.items()) for row in rows):
+            rows.append({**setting, **score_one(setting, X, inner, stop)})
+            pd.DataFrame(rows).to_parquet(path, index=False)
+    asked = [row for setting in settings for row in rows
+             if all(row[key] == value for key, value in setting.items())]
+    return pd.DataFrame(asked).sort_values("R2", ascending=False, kind="stable").reset_index(drop=True)
+
+
+def lightgbm_search(lg, num, n=40):
+    """A random search over LightGBM's settings, fitted on 2012 to 2022 and scored on 2023.
+
+    Each setting gets its own number of trees by early stopping on 2023. The hand-picked
+    settings are always the first candidate, so the search can only match or beat them.
+    Neither scoring season (2024 and 2025) is touched.
+    """
+    def score_one(setting, X, inner, stop):
+        probe = _lightgbm_probe(lg, X, lg[TARGET], inner, stop, {**setting, **LGB_FIXED})
+        return {"trees": int(probe.best_iteration_), **scores(lg.loc[stop, TARGET], probe.predict(lg.loc[stop, X]))}
+
+    return _search("lightgbm_search", lg, num, LGB_SPACE, [LGB_HAND_PICKED], n, score_one)
+
+
+def hgb_search(df, num, n=40):
+    """The same random search for scikit-learn's boosting, so the two libraries get the same tuning effort.
+
+    Older scikit-learn versions cannot stop early on a season of our choice, so we do it by hand,
+    which works in every version: trees are added 150 at a time and scored on 2023 after every
+    tree, until 150 more trees bring no improvement or HGB_MAX_TREES is reached. That is LightGBM's
+    stopping rule, checked every 150 trees.
+    """
+    def score_one(setting, X, inner, stop):
+        model = make_hgb(num, CAT, **setting, early_stopping=False, warm_start=True)
+        y, best_r2, trees, best_pred, fitted = df.loc[stop, TARGET].values, -np.inf, 0, None, 0
+        while fitted < HGB_MAX_TREES and fitted - trees < 150:
+            model.set_params(model__max_iter=fitted + 150).fit(df.loc[inner, X], df.loc[inner, TARGET])
+            encoded = model[:-1].transform(df.loc[stop, X])
+            for i, pred in enumerate(model[-1].staged_predict(encoded), start=1):
+                r2 = r2_score(y, pred) if i > fitted else -np.inf
+                if r2 > best_r2:
+                    best_r2, trees, best_pred = r2, i, pred.copy()
+            fitted += 150
+        return {"trees": trees, **scores(y, best_pred)}
+
+    return _search("hgb_search", df, num, HGB_SPACE, [HGB_DEFAULT], n, score_one)
+
+
+def hgb_tuned(search):
+    """The settings of the best row of hgb_search, with 10% more trees as in lightgbm_fit."""
+    return {**best_setting(search, HGB_SPACE), "max_iter": int(search.iloc[0]["trees"] * 1.1),
+            "early_stopping": False}
 
 
 def make_hgb_q10(num, cat):
@@ -529,6 +693,34 @@ def rolling_predictions(df, num, cat, name, first=2014, last=2025, make=make_hgb
         model = make(num, cat).fit(train[num + cat], train[TARGET])
         part["pred"] = model.predict(df.loc[rows, num + cat])
         parts.append(part)
+    out = pd.concat(parts, ignore_index=True)
+    CACHE.mkdir(exist_ok=True)
+    out.to_parquet(path, index=False)
+    return out
+
+
+def lightgbm_rolling(lg, num, name, preds, trees, first=2014):
+    """The final model's estimate for every season, each from a model trained only on earlier seasons.
+
+    preds and trees come from lightgbm_fit. Its predictions for 2024 and 2025 are reused, and the
+    earlier seasons are fitted with the same settings and the same number of trees. The settings
+    were tuned on 2023, so for seasons up to 2023 they carry a little hindsight, although each
+    model's trees only ever see earlier seasons.
+    """
+    import lightgbm as lgb
+
+    X = num + CAT
+    seasons = {split: int(lg.loc[test(lg), "season"].iloc[0]) for split, (train, test) in SPLITS.items()}
+    path = CACHE / f"{name}_{_cache_key(lg, num, CAT, ('lightgbm', sorted(LGB_PARAMS.items()), trees, first))}.parquet"
+    if path.exists():
+        return pd.read_parquet(path)
+    parts = []
+    for season in range(first, min(seasons.values())):
+        train, rows = lg.season < season, lg.season == season
+        model = lgb.LGBMRegressor(**LGB_PARAMS, n_estimators=trees).fit(lg.loc[train, X], lg.loc[train, TARGET])
+        parts.append(lg.loc[rows, ["player_id", "season"]].assign(pred=model.predict(lg.loc[rows, X])))
+    for split, season in seasons.items():
+        parts.append(lg.loc[lg.season == season, ["player_id", "season"]].assign(pred=preds[split]))
     out = pd.concat(parts, ignore_index=True)
     CACHE.mkdir(exist_ok=True)
     out.to_parquet(path, index=False)
@@ -814,7 +1006,8 @@ def plot_breakdown(tables, title):
         ax.grid(axis="y", visible=False)
         ax.set_title(name, fontsize=10.5)
         ax.set_xlabel("Typical miss, as a factor")
-    axes[0].set_xlim(1.3, max(t["typical miss"].max() for t in tables.values()) + 0.9)
+    low = min(1.3, min(t["typical miss"].min() for t in tables.values()) - 0.05)
+    axes[0].set_xlim(low, max(t["typical miss"].max() for t in tables.values()) + 0.9)
     fig.suptitle(title, x=0.01, y=1.02, ha="left", fontsize=12, fontweight="semibold", color=INK)
     plt.show()
 
