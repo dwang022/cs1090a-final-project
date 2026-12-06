@@ -2,6 +2,8 @@
 	import '../app.css';
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { onMount } from 'svelte';
+	import { currency, setCurrency, type Currency } from '#lib/currency.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -11,6 +13,11 @@
 		{ href: resolve('/xi'), label: 'Best XI' }
 	];
 	const here = $derived(page.url.pathname.replace(/\/$/, '') || '/');
+
+	onMount(() => {
+		const saved = localStorage.getItem('scout-lab-currency');
+		if (saved === 'EUR' || saved === 'USD') setCurrency(saved as Currency);
+	});
 </script>
 
 <header class="top">
@@ -25,6 +32,14 @@
 			>
 		{/each}
 	</nav>
+	<div class="seg currency" role="group" aria-label="Currency">
+		<button aria-pressed={currency.code === 'EUR'} onclick={() => setCurrency('EUR')}
+			>€<span> EUR</span></button
+		>
+		<button aria-pressed={currency.code === 'USD'} onclick={() => setCurrency('USD')}
+			>$<span> USD</span></button
+		>
+	</div>
 	<span class="season num">{data.lab.meta.label}</span>
 </header>
 
@@ -66,6 +81,12 @@
 		color: var(--ink);
 		background: var(--surface-2);
 	}
+	.currency {
+		flex: none;
+	}
+	.currency button {
+		padding-inline: 9px;
+	}
 	.season {
 		margin-left: auto;
 		color: var(--ink-3);
@@ -84,6 +105,13 @@
 		}
 		main {
 			padding: 0 16px 32px;
+		}
+		.currency button span,
+		.season {
+			display: none;
+		}
+		.currency {
+			margin-left: auto;
 		}
 	}
 </style>

@@ -18,15 +18,73 @@
 		(detail?.s ?? []).map((id) => lab.byId.get(id)).filter((p): p is Player => !!p)
 	);
 	const v = $derived(verdict(player.ratio));
+	const nationalities = $derived.by(() => {
+		const seen = new Set<string>();
+		return player.nat.flatMap((name, index) => {
+			const key = name.trim().toLocaleLowerCase();
+			if (!key || seen.has(key)) return [];
+			seen.add(key);
+			return [{ name: name.trim(), code: player.natCode[index] }];
+		});
+	});
+	const hideBrokenImage = (event: Event) => {
+		(event.currentTarget as HTMLImageElement).hidden = true;
+	};
 </script>
 
 <article class="card player">
 	<header>
 		<h2>{player.name}</h2>
-		<p class="meta">
-			<span class="pos">{player.sub || player.pos}</span>
-			{Math.floor(player.age)} · {player.club} · {player.league}
-		</p>
+		<img
+			class="player-photo"
+			src={player.photo}
+			alt=""
+			aria-hidden="true"
+			loading="lazy"
+			decoding="async"
+			onerror={hideBrokenImage}
+		/>
+		<div class="meta">
+			<div class="bio">
+				<span class="pos">{player.sub || player.pos}</span>
+				<span>Age {Math.floor(player.age)}</span>
+			</div>
+			<div class="affiliations">
+				<div class="affiliation-line">
+					<span class="identity">
+						<img
+							class="club-logo"
+							src={`https://tmssl.akamaized.net/images/wappen/small/${player.clubId}.png`}
+							alt=""
+							aria-hidden="true"
+							loading="lazy"
+							decoding="async"
+							onerror={hideBrokenImage}
+						/>
+						{player.club}
+					</span>
+					<span class="dot" aria-hidden="true">·</span>
+					<span>{player.league}</span>
+				</div>
+				<div class="affiliation-line nationalities">
+					{#each nationalities as nationality, index (nationality.name)}
+						{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}
+						<span class="identity">
+							<img
+								class="flag"
+								src={`https://flagcdn.com/${nationality.code}.svg`}
+								alt=""
+								aria-hidden="true"
+								loading="lazy"
+								decoding="async"
+								onerror={hideBrokenImage}
+							/>
+							{nationality.name}
+						</span>
+					{/each}
+				</div>
+			</div>
+		</div>
 		<dl class="stats num">
 			<div><dt>Min</dt><dd>{player.min.toLocaleString('en')}</dd></div>
 			<div><dt>G</dt><dd>{player.g}</dd></div>
@@ -82,9 +140,10 @@
 	}
 	header {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		grid-template-areas: 'name stats' 'meta stats';
+		grid-template-columns: minmax(0, 1fr) 42px auto;
+		grid-template-areas: 'name photo stats' 'meta meta meta';
 		column-gap: 12px;
+		row-gap: 7px;
 	}
 	h2 {
 		grid-area: name;
@@ -94,11 +153,67 @@
 		font-weight: 700;
 		letter-spacing: -0.01em;
 	}
+	.player-photo {
+		grid-area: photo;
+		width: 42px;
+		height: 54px;
+		margin-top: -3px;
+		margin-bottom: -12px;
+		border: 1px solid var(--axis);
+		border-radius: 8px;
+		background: var(--surface-2);
+		object-fit: cover;
+		object-position: center top;
+	}
 	.meta {
 		grid-area: meta;
-		margin: 4px 0 0;
+		margin: 0;
 		color: var(--ink-2);
 		font-size: 13px;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 5px;
+	}
+	.bio,
+	.affiliation-line {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 4px 6px;
+	}
+	.affiliations {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 4px;
+	}
+	.bio {
+		color: var(--ink-2);
+	}
+	.identity {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		min-width: 0;
+	}
+	.club-logo,
+	.flag {
+		flex: 0 0 auto;
+		object-fit: contain;
+	}
+	.club-logo {
+		width: 16px;
+		height: 16px;
+	}
+	.flag {
+		width: 16px;
+		height: 11px;
+		border-radius: 1px;
+		box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+	}
+	.dot {
+		color: var(--ink-3);
 	}
 	.pos {
 		display: inline-block;

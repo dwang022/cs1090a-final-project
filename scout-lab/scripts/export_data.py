@@ -15,6 +15,7 @@ history. Later runs reuse the predictions stored in extensions/cache.
 """
 from pathlib import Path
 import json
+import re
 import sys
 
 import numpy as np
@@ -27,6 +28,14 @@ sys.path.insert(0, str(APP.parent / "extensions"))
 import common as c  # noqa: E402
 
 OUT = APP / "static" / "json"
+COUNTRY_CODES = json.loads((Path(__file__).with_name("country_codes.json")).read_text(encoding="utf-8"))
+COUNTRY_CODES["Namibia"] = "na"
+PROFILE_NATIONALITIES = json.loads(
+    (Path(__file__).with_name("player_nationalities.json")).read_text(encoding="utf-8")
+)
+PLAYER_IMAGES = json.loads(
+    (Path(__file__).with_name("player_images.json")).read_text(encoding="utf-8")
+)
 SEASON = 2025
 FIRST_HISTORY = 2014
 KEYS = ["player_id", "season"]
@@ -70,6 +79,17 @@ YOUNG = 23
 def thousands(log_value):
     """A log10 euro value as whole thousands of euros."""
     return np.rint(10 ** (np.asarray(log_value, dtype=float) - 3)).astype(int)
+
+
+def nationalities(value):
+    """A deduplicated citizenship list; allow future sources to supply several values."""
+    if isinstance(value, (list, tuple, set, np.ndarray)):
+        values = value
+    elif pd.isna(value):
+        values = ["Unknown"]
+    else:
+        values = re.split(r"\s*(?:/|;|\|)\s*", str(value))
+    return list(dict.fromkeys(v.strip() for v in values if str(v).strip()))
 
 
 def value_ranges(lg, hist):
@@ -161,11 +181,17 @@ def main():
 
     leagues = sorted(now.league.astype(str).map(c.short_league).unique())
     clubs = sorted(now.club_name.astype(str).unique())
+    nations = [PROFILE_NATIONALITIES.get(str(int(pid)), nationalities(value))
+               for pid, value in zip(now.player_id, now.country_of_citizenship)]
     players = {
         "id": now.player_id.astype(int).tolist(),
         "name": now.name.tolist(),
         "club": now.club_name.astype(str).map({n: i for i, n in enumerate(clubs)}).tolist(),
+        "clubId": now.club_id.astype(int).tolist(),
+        "photo": [PLAYER_IMAGES.get(str(int(pid)), "") for pid in now.player_id],
         "league": now.league.astype(str).map(c.short_league).map({n: i for i, n in enumerate(leagues)}).tolist(),
+        "nat": nations,
+        "natCode": [[COUNTRY_CODES.get(name, "un") for name in names] for names in nations],
         "pos": now.position.astype(str).map(POS).fillna("").tolist(),
         "sub": now.sub_position.astype(str).map(SUB).fillna("").tolist(),
         "age": now.age.round(1).tolist(),

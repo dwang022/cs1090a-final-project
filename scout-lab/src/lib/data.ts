@@ -1,11 +1,16 @@
 import { asset } from '$app/paths';
+import { currency, USD_PER_EUR } from '#lib/currency.svelte.ts';
 
 /** Values are whole thousands of euros, as written by scripts/export_data.py */
 export type Player = {
 	id: number;
 	name: string;
 	club: string;
+	clubId: number;
+	photo: string;
 	league: string;
+	nat: string[];
+	natCode: string[];
 	pos: 'GK' | 'DEF' | 'MID' | 'FWD' | '';
 	sub: string;
 	age: number;
@@ -65,7 +70,11 @@ export async function loadLab(f: typeof fetch): Promise<Lab> {
 		id,
 		name: raw.name[i],
 		club: meta.clubs[raw.club[i]],
+		clubId: raw.clubId[i],
+		photo: raw.photo[i],
 		league: meta.leagues[raw.league[i]],
+		nat: raw.nat[i],
+		natCode: raw.natCode[i],
 		pos: raw.pos[i],
 		sub: raw.sub[i],
 		age: raw.age[i],
@@ -99,10 +108,12 @@ export function loadXI(): Promise<BestXI> {
 
 /** €350k, €4.5m, €34m, €1.2bn from whole thousands of euros */
 export function euros(k: number): string {
-	if (k >= 1e6) return `€${(k / 1e6).toFixed(k >= 1e7 ? 0 : 1)}bn`;
-	if (k >= 1e4) return `€${Math.round(k / 1e3)}m`;
-	if (k >= 1e3) return `€${(k / 1e3).toFixed(1).replace(/\.0$/, '')}m`;
-	return `€${Math.round(k)}k`;
+	const symbol = currency.code === 'USD' ? '$' : '€';
+	if (currency.code === 'USD') k *= USD_PER_EUR;
+	if (k >= 1e6) return `${symbol}${(k / 1e6).toFixed(k >= 1e7 ? 0 : 1)}bn`;
+	if (k >= 1e4) return `${symbol}${Math.round(k / 1e3)}m`;
+	if (k >= 1e3) return `${symbol}${(k / 1e3).toFixed(1).replace(/\.0$/, '')}m`;
+	return `${symbol}${Math.round(k)}k`;
 }
 
 /** ×1.7 for a ratio, with one decimal below 10 */

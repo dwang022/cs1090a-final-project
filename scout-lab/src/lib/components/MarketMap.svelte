@@ -5,11 +5,13 @@
 
 	type Props = {
 		points: Player[];
+		population: Player[];
 		domain: [number, number];
+		highlightShare?: number;
 		selected?: Player | null;
 		onselect: (p: Player) => void;
 	};
-	let { points, domain, selected = null, onselect }: Props = $props();
+	let { points, population, domain, highlightShare = 0, selected = null, onselect }: Props = $props();
 
 	let width = $state(0);
 	const height = $derived(Math.round(Math.min(Math.max(width * 0.86, 320), 640)));
@@ -34,12 +36,18 @@
 		)
 	);
 
-	// Neutral players first, so the flagged ones sit on top
-	const LAYERS: [number, string, number, number][] = [
-		[0, '--neutral', 2.1, 0.7],
-		[-1, '--down', 2.6, 0.9],
-		[1, '--up', 2.6, 0.95]
-	];
+	const valueSide = (p: Player): 1 | -1 => (p.est >= p.mv ? 1 : -1);
+	const signals = $derived.by(() => {
+		const ranked = [...population].sort((a, b) => b.ratio - a.ratio);
+		const count = highlightShare ? Math.max(1, Math.ceil(ranked.length * highlightShare)) : 0;
+		const result = new Map<number, 1 | -1>();
+		for (const p of ranked.slice(0, count)) result.set(p.id, 1);
+		for (const p of ranked.slice(-count)) result.set(p.id, -1);
+		return result;
+	});
+	const signal = (p: Player): 1 | -1 | 0 => signals.get(p.id) ?? 0;
+	const pointVerdict = (p: Player): 'up' | 'down' | 'neutral' =>
+		highlightShare && signal(p) === 0 ? 'neutral' : highlightShare ? (signal(p) === 1 ? 'up' : 'down') : verdict(p.ratio);
 
 	$effect(() => {
 		if (!canvas || width === 0) return;
@@ -51,30 +59,68 @@
 		if (!ctx) return;
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.clearRect(0, 0, width, height);
-		for (const [flag, token, r, alpha] of LAYERS) {
-			ctx.globalAlpha = alpha;
-			ctx.fillStyle = style.getPropertyValue(token).trim();
-			ctx.beginPath();
-			for (const p of points) {
-				if (p.flag !== flag) continue;
-				const px = x(p.mv);
-				const py = y(p.est);
-				ctx.moveTo(px + r, py);
-				ctx.arc(px, py, r, 0, Math.PI * 2);
+		if (highlightShare) {
+			// Highlight the selected global top and bottom shares while keeping
+			// every other filtered player visible as a neutral reference point.
+			for (const [flag, token, r, alpha] of [
+				[0, '--neutral', 2.05, 0.62],
+				[-1, '--down', 2.8, 0.98],
+				[1, '--up', 2.8, 0.98]
+			] as [number, string, number, number][]) {
+				ctx.globalAlpha = alpha;
+				ctx.fillStyle = style.getPropertyValue(token).trim();
+				ctx.beginPath();
+				for (const p of points) {
+					if (signal(p) !== flag) continue;
+					const px = x(p.mv);
+					const py = y(p.est);
+					ctx.moveTo(px + r, py);
+					ctx.arc(px, py, r, 0, Math.PI * 2);
+				}
+				ctx.fill();
 			}
-			ctx.fill();
+		} else {
+			// In the all-player view, show both valuation sides equally rather than
+			// fading the side that is not selected in the list.
+			for (const layerSide of [-1, 1] as (1 | -1)[]) {
+				ctx.globalAlpha = 0.82;
+				ctx.fillStyle = style.getPropertyValue(layerSide === 1 ? '--up' : '--down').trim();
+				ctx.beginPath();
+				for (const p of points) {
+					if (valueSide(p) !== layerSide) continue;
+					const px = x(p.mv);
+					const py = y(p.est);
+					ctx.moveTo(px + 2.2, py);
+					ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+				}
+				ctx.fill();
+			}
 		}
 		ctx.globalAlpha = 1;
 	});
+
+	function playerAt(e: PointerEvent | MouseEvent): Player | null {
+		const rect = (e.currentTarget as SVGElement).ownerSVGElement!.getBoundingClientRect();
+		const mx = e.clientX - rect.left;
+		const my = e.clientY - rect.top;
+		if (points.length === 0) return null;
+		const p = points[delaunay.find(mx, my)];
+		return p && Math.hypot(x(p.mv) - mx, y(p.est) - my) <= 24 ? p : null;
+	}
 
 	function move(e: PointerEvent) {
 		const rect = (e.currentTarget as SVGElement).ownerSVGElement!.getBoundingClientRect();
 		const mx = e.clientX - rect.left;
 		const my = e.clientY - rect.top;
 		pointer = { x: mx, y: my };
-		if (points.length === 0) return;
-		const p = points[delaunay.find(mx, my)];
-		hovered = p && Math.hypot(x(p.mv) - mx, y(p.est) - my) <= 24 ? p : null;
+		hovered = playerAt(e);
+	}
+
+	function choose(e: PointerEvent) {
+		const p = playerAt(e);
+		if (!p) return;
+		hovered = p;
+		onselect(p);
 	}
 </script>
 
@@ -83,7 +129,7 @@
 	{@const fair = y(p.mv)}
 	{@const cy = y(p.est)}
 	{@const right = cx > R - 140}
-	<g class="mark {verdict(p.ratio)}" class:strong>
+	<g class="mark {pointVerdict(p)}" class:strong>
 		<line class="gap" x1={cx} x2={cx} y1={fair} y2={cy} />
 		<circle class="market" {cx} cy={fair} r="4.5" />
 		<circle class="model" {cx} {cy} r="6" />
@@ -125,7 +171,7 @@
 				height={Math.max(B - T, 0)}
 				onpointermove={move}
 				onpointerleave={() => (hovered = null)}
-				onclick={() => hovered && onselect(hovered)}
+				onpointerup={choose}
 				style:cursor={hovered ? 'pointer' : 'default'}
 			/>
 		</svg>
@@ -139,7 +185,7 @@
 				<span class="sub">{hovered.sub} · {Math.floor(hovered.age)} · {hovered.club}</span>
 				<span class="vals num">
 					<i class="ring"></i>{euros(hovered.mv)}
-					<i class="dot {verdict(hovered.ratio)}"></i>{euros(hovered.est)}
+					<i class="dot {pointVerdict(hovered)}"></i>{euros(hovered.est)}
 				</span>
 			</div>
 		{/if}
@@ -229,6 +275,12 @@
 	.mark.down .model {
 		fill: var(--down);
 	}
+	.mark.neutral .gap {
+		stroke: var(--neutral);
+	}
+	.mark.neutral .model {
+		fill: var(--neutral);
+	}
 	.mark:not(.strong) {
 		opacity: 0.85;
 	}
@@ -292,5 +344,8 @@
 	}
 	.dot.down {
 		background: var(--down);
+	}
+	.dot.neutral {
+		background: var(--neutral);
 	}
 </style>
