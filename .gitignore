@@ -8,3 +8,6 @@ clean/player_seasons.csv
 .ipynb_checkpoints/
 .DS_Store
 __pycache__/
+
+# The course submission zip, built by make_submission_zip.py
+cs1090a_ms4_group77.zip

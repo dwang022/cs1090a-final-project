@@ -1,8 +1,9 @@
 """Build the data files that the Scout Lab site shows.
 
-The site never runs a model. This script runs the final model from
-extensions/2_models/03_final_model.ipynb once and writes small JSON files into
-static/json, which the site reads in the browser.
+The site never runs a model. This script runs the final model of
+cs1090a_ms4_main_group77.ipynb (section 11) once and writes small JSON files into
+static/json, which the site reads in the browser. The estimates, the value ranges
+and the season-by-season history all come from that one model.
 
 Run it from the repository root with the project environment, once the Kaggle data
 is in data/ as the main README explains:
@@ -18,7 +19,6 @@ import sys
 
 import numpy as np
 import pandas as pd
-import lightgbm as lgb
 from scipy.optimize import Bounds, LinearConstraint, milp
 from scipy.spatial.distance import cdist
 
@@ -72,36 +72,10 @@ def thousands(log_value):
     return np.rint(10 ** (np.asarray(log_value, dtype=float) - 3)).astype(int)
 
 
-def history_predictions(lg, preds, trees):
-    """The final model's estimate for every season, each from a model trained only on earlier seasons."""
-    path = c.CACHE / f"scoutlab_history_{c._cache_key(lg, ALL, c.CAT, ('lightgbm', trees, FIRST_HISTORY))}.parquet"
-    if path.exists():
-        return pd.read_parquet(path)
-    parts = []
-    for season in range(FIRST_HISTORY, SEASON - 1):
-        train, rows = lg.season < season, lg.season == season
-        model = lgb.LGBMRegressor(**c.LGB_PARAMS, n_estimators=trees).fit(lg.loc[train, X], lg.loc[train, c.TARGET])
-        parts.append(lg.loc[rows, KEYS].assign(est=model.predict(lg.loc[rows, X])))
-        print(f"history {season} done", flush=True)
-    for split, season in [("Validation 2024", SEASON - 1), ("Test 2025", SEASON)]:
-        parts.append(lg.loc[lg.season == season, KEYS].assign(est=preds[split]))
-    out = pd.concat(parts, ignore_index=True)
-    c.CACHE.mkdir(exist_ok=True)
-    out.to_parquet(path, index=False)
-    return out
-
-
-def value_ranges(df):
-    """80% ranges for 2025, built exactly as in notebook 03."""
-    low = c.rolling_predictions(df, ALL, c.CAT, name="all_inputs_q10", first=SEASON - 1, make=c.make_hgb_q10)
-    high = c.rolling_predictions(df, ALL, c.CAT, name="all_inputs_q90", first=SEASON - 1, make=c.make_hgb_q90)
-    q = (low.rename(columns={"pred": "q10"}).merge(high.rename(columns={"pred": "q90"}), on=KEYS)
-         .merge(df[KEYS + [c.TARGET]], on=KEYS))
-    last, now = q[q.season == SEASON - 1], q[q.season == SEASON]
-    errors = np.maximum(last.q10 - last[c.TARGET], last[c.TARGET] - last.q90)
-    n = len(errors)
-    fix = np.quantile(errors, min(1.0, np.ceil((n + 1) * 0.8) / n))
-    return now.assign(lo=now.q10 - fix, hi=now.q90 + fix)[KEYS + ["lo", "hi"]]
+def value_ranges(lg, hist):
+    """80% ranges for 2025 from the final model's quantile models, built as in section 15 of the main notebook."""
+    d = lg[KEYS + [c.TARGET]].merge(hist, on=KEYS).merge(c.lightgbm_quantiles(lg, ALL), on=KEYS)
+    return c.value_ranges(d, SEASON)[KEYS + ["lo", "hi"]]
 
 
 def theme_breakdown(model, frame):
@@ -166,10 +140,15 @@ def main():
     model = models["Test 2025"]
     print(f"final model fitted with {model.n_estimators} trees", flush=True)
 
+    # The final model's estimate for every season, each from a model trained only on earlier seasons
+    hist = c.lightgbm_rolling(lg, ALL, "final", preds, model.n_estimators, first=FIRST_HISTORY)
+    hist = hist.rename(columns={"pred": "est"})
+    print("season-by-season history done", flush=True)
+
     now = lg[lg.season == SEASON].copy()
     now["est"] = preds["Test 2025"]
-    now = now.merge(value_ranges(df), on=KEYS, how="left")
-    # The range comes from quantile models, so stretch it in the rare case it misses the point estimate
+    now = now.merge(value_ranges(lg, hist), on=KEYS, how="left")
+    # The range comes from separate quantile models, so stretch it in the rare case it misses the point estimate
     now["lo"] = np.minimum(now.lo, now.est)
     now["hi"] = np.maximum(now.hi, now.est)
     base, themes = theme_breakdown(model, now)
@@ -201,7 +180,6 @@ def main():
     }
 
     # Season-by-season history of every 2025 player
-    hist = history_predictions(lg, preds, model.n_estimators)
     hist = hist[hist.player_id.isin(now.player_id)].merge(df[KEYS + [c.TARGET]], on=KEYS).sort_values(KEYS)
     history = {int(pid): [[int(s), int(m), int(e)] for s, m, e in
                           zip(g.season, thousands(g[c.TARGET]), thousands(g.est))]
