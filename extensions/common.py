@@ -572,9 +572,10 @@ def lightgbm_search(lg, num, n=40):
 def hgb_search(df, num, n=40):
     """The same random search for scikit-learn's boosting, so the two libraries get the same tuning effort.
 
-    scikit-learn cannot stop early on a season of our choice, so we do it by hand: trees are added
-    150 at a time and scored on 2023 after every tree, until 150 more trees bring no improvement
-    or HGB_MAX_TREES is reached. That is LightGBM's stopping rule, checked every 150 trees.
+    Older scikit-learn versions cannot stop early on a season of our choice, so we do it by hand,
+    which works in every version: trees are added 150 at a time and scored on 2023 after every
+    tree, until 150 more trees bring no improvement or HGB_MAX_TREES is reached. That is LightGBM's
+    stopping rule, checked every 150 trees.
     """
     def score_one(setting, X, inner, stop):
         model = make_hgb(num, CAT, **setting, early_stopping=False, warm_start=True)
