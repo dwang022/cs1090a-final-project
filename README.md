@@ -13,7 +13,7 @@ The final model is a tuned LightGBM on 43 stats-only inputs. It reaches R² = 0.
 1. Use Python 3.11 or newer and install the packages: `pip install -r requirements.txt`. No GPU is needed.
 2. Open `cs1090a_ms4_main_group77.ipynb` from this folder, restart the kernel and run all cells.
 
-The notebook needs no download. The raw data is too large to include, so the tables built from it are stored in `clean/`, and the results of the slow steps (two random searches and the season-by-season predictions) are stored in `extensions/cache`. The top of the notebook lists each stored file and the code that creates it.
+The notebook needs no download. The raw data is too large to include, so the tables built from it are stored in `clean/`, and the results of the slow steps (three random searches and the season-by-season predictions) are stored in `extensions/cache`. The top of the notebook lists each stored file and the code that creates it.
 
 To rebuild everything from the raw data, download `archive.zip` from [Kaggle](https://www.kaggle.com/datasets/davidcariboo/player-scores), unzip it into `data/`, run `milestone2_data.ipynb` and then the main notebook. Kaggle updates the dataset weekly, so a new download gives slightly different numbers.
 

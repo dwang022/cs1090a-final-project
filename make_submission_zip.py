@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parent
 NAME = "cs1090a_ms4_group77"
 MAIN = "cs1090a_ms4_main_group77.ipynb"
 STORED = ["model_table", "club_leagues", "transfers"]  # built from the raw files by extensions/common.py
-CACHED = ["baseline", "all_inputs", "baseline_q10", "baseline_q90", "final", "lightgbm_search", "hgb_search"]
+CACHED = ["baseline", "all_inputs", "baseline_q10", "baseline_q90", "final", "lightgbm_search", "hgb_search",
+          "mlp_search"]
 
 files = [MAIN, "milestone2_data.ipynb", "requirements.txt", "README.md", "extensions/common.py",
          "clean/player_seasons.parquet"]

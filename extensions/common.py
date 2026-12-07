@@ -15,11 +15,13 @@ from matplotlib import font_manager
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.patches import Rectangle
 from scipy.optimize import Bounds, LinearConstraint, milp
-from sklearn.compose import ColumnTransformer
+from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.impute import SimpleImputer
 from sklearn.metrics import r2_score
+from sklearn.neural_network import MLPRegressor
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OrdinalEncoder
+from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -433,6 +435,28 @@ def make_hgb(num, cat, **kwargs):
     return Pipeline([("pre", pre), ("model", model)])
 
 
+def make_mlp(num, cat, hidden_layer_sizes="256-128-64", **kwargs):
+    """A feed-forward neural network, the model from outside the tree family in section 11.5 of the main notebook.
+
+    A network needs complete inputs on one scale, so it gets the ridge baseline's preprocessing:
+    median fill with a missing indicator, standardised numbers and one-hot categories. The target
+    is standardised as well. hidden_layer_sizes is written like "256-128-64", one number per layer.
+    Training stops when a random tenth of the training rows, held out by scikit-learn, has not
+    improved for 10 epochs.
+    """
+    pre = ColumnTransformer([
+        ("num", Pipeline([("imp", SimpleImputer(strategy="median", add_indicator=True)),
+                          ("sc", StandardScaler())]), num),
+        ("cat", Pipeline([("imp", SimpleImputer(strategy="constant", fill_value="missing")),
+                          ("oh", OneHotEncoder(handle_unknown="ignore", sparse_output=False))]), cat),
+    ])
+    params = dict(alpha=1e-3, learning_rate_init=1e-3, batch_size=256, early_stopping=True,
+                  validation_fraction=0.1, n_iter_no_change=10, max_iter=200, random_state=RNG)
+    params.update(kwargs)
+    net = MLPRegressor(hidden_layer_sizes=tuple(int(n) for n in hidden_layer_sizes.split("-")), **params)
+    return Pipeline([("pre", pre), ("model", TransformedTargetRegressor(regressor=net, transformer=StandardScaler()))])
+
+
 LGB_FIXED = dict(subsample_freq=1, cat_smooth=20, min_data_per_group=50, random_state=RNG, verbose=-1)
 
 # The settings we first picked by hand, kept as the first candidate of the search
@@ -454,6 +478,9 @@ HGB_SPACE = {"learning_rate": [0.05, 0.08, 0.12, 0.2], "max_leaf_nodes": [15, 31
              "l2_regularization": [0.0, 1.0, 5.0, 20.0]}
 HGB_DEFAULT = dict(learning_rate=0.05, max_leaf_nodes=31, min_samples_leaf=20, max_features=1.0,
                    l2_regularization=0.0)  # the milestone 3 settings, kept as the first candidate
+MLP_SPACE = {"hidden_layer_sizes": ["128-64", "256-128-64", "512-256-128"], "alpha": [1e-4, 1e-3, 1e-2],
+             "learning_rate_init": [3e-4, 1e-3]}
+MLP_DEFAULT = dict(hidden_layer_sizes="256-128-64", alpha=1e-3, learning_rate_init=1e-3)  # the first candidate
 MAX_TREES = 8000  # upper limit for LightGBM, where early stopping picks the number of trees
 HGB_MAX_TREES = 2100  # upper limit for scikit-learn boosting, where we stop early by hand
 
@@ -597,6 +624,20 @@ def hgb_tuned(search):
     """The settings of the best row of hgb_search, with 10% more trees as in lightgbm_fit."""
     return {**best_setting(search, HGB_SPACE), "max_iter": int(search.iloc[0]["trees"] * 1.1),
             "early_stopping": False}
+
+
+def mlp_search(df, num, n=12):
+    """A random search over the neural network's settings, fitted on 2012 to 2022 and scored on 2023.
+
+    It follows the two boosting searches, with fewer candidates because the space is small.
+    The number of epochs comes from the network's own early stopping.
+    """
+    def score_one(setting, X, inner, stop):
+        model = make_mlp(num, CAT, **setting).fit(df.loc[inner, X], df.loc[inner, TARGET])
+        return {"epochs": int(model.named_steps["model"].regressor_.n_iter_),
+                **scores(df.loc[stop, TARGET], model.predict(df.loc[stop, X]))}
+
+    return _search("mlp_search", df, num, MLP_SPACE, [MLP_DEFAULT], n, score_one)
 
 
 def make_hgb_q10(num, cat):
