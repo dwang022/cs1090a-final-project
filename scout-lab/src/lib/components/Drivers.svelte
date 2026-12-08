@@ -2,8 +2,9 @@
 	import { euros, times, verdict, type Meta, type Player } from '#lib/data.ts';
 	import { logScale, padLog } from '#lib/scale.ts';
 
-	type Props = { player: Player; effects: number[]; meta: Meta };
-	let { player, effects, meta }: Props = $props();
+	/** row is the height of one line of the waterfall */
+	type Props = { player: Player; effects: number[]; meta: Meta; row?: number };
+	let { player, effects, meta, row: ROW = 24 }: Props = $props();
 
 	/** Log10 euros to whole thousands of euros */
 	const k = (log: number) => 10 ** (log - 3);
@@ -22,7 +23,6 @@
 	});
 
 	let width = $state(0);
-	const ROW = 24;
 	const LABEL = 76;
 	const VALUE = 54;
 	const H = $derived((steps.length + 2) * ROW);

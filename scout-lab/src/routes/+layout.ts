@@ -5,4 +5,9 @@ import type { LayoutLoad } from './$types';
 export const prerender = true;
 export const ssr = false;
 
-export const load: LayoutLoad = async ({ fetch }) => ({ lab: await loadLab(fetch) });
+export const load: LayoutLoad = async ({ fetch, url }) => {
+	// Only the season is read from the address, so choosing a player never reloads the data
+	const season = Number(url.searchParams.get('s')) || 0;
+	const lab = await loadLab(fetch, season).catch(() => loadLab(fetch));
+	return { lab };
+};

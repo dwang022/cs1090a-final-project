@@ -5,7 +5,10 @@ declare global {
 		// interface Error {}
 		// interface Locals {}
 		// interface PageData {}
-		// interface PageState {}
+		interface PageState {
+			/** True while the player card is open over the page on a phone */
+			sheet?: boolean;
+		}
 		// interface Platform {}
 	}
 }

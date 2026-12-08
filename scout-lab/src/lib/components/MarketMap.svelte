@@ -5,53 +5,49 @@
 
 	type Props = {
 		points: Player[];
-		population: Player[];
 		domain: [number, number];
-		highlightShare?: number;
 		selected?: Player | null;
+		/** Take the height of the parent, in place of a height that follows the width */
+		fill?: boolean;
+		/** Plot the market value one year later, in place of the model value */
+		later?: boolean;
 		onselect: (p: Player) => void;
+		/** Called when a click lands on no player, to let go of the chosen one */
+		onclear?: () => void;
 	};
-	let { points, population, domain, highlightShare = 0, selected = null, onselect }: Props = $props();
+	let { points, domain, selected = null, fill = false, later = false, onselect, onclear }: Props = $props();
 
 	let width = $state(0);
-	const height = $derived(Math.round(Math.min(Math.max(width * 0.86, 320), 640)));
-	const m = { top: 28, right: 16, bottom: 44, left: 54 };
-	const L = m.left;
-	const T = m.top;
-	const R = $derived(width - m.right);
-	const B = $derived(height - m.bottom);
+	let box = $state(0);
+	const height = $derived(fill ? box : Math.round(Math.min(Math.max(width * 0.86, 300), 640)));
+	const narrow = $derived(width < 440);
+	const L = $derived(narrow ? 46 : 54);
+	const T = 28;
+	const R = $derived(width - (narrow ? 10 : 16));
+	const B = $derived(height - 44);
 	const x = $derived(logScale(domain, [L, R]));
 	const y = $derived(logScale(domain, [B, T]));
-	const ticks = $derived(euroTicks(domain, 5));
+	const ticks = $derived(euroTicks(domain, narrow ? 4 : 5));
 
 	let canvas = $state<HTMLCanvasElement>();
 	let hovered = $state<Player | null>(null);
 	let pointer = $state({ x: 0, y: 0 });
 
+	/** The value on the vertical axis */
+	const level = (p: Player) => (later ? p.next : p.est);
+	const drawn = $derived(later ? points.filter((p) => p.next > 0) : points);
 	const delaunay = $derived(
 		Delaunay.from(
-			points,
+			drawn,
 			(p) => x(p.mv),
-			(p) => y(p.est)
+			(p) => y(level(p))
 		)
 	);
 
-	const valueSide = (p: Player): 1 | -1 => (p.est >= p.mv ? 1 : -1);
-	const signals = $derived.by(() => {
-		const ranked = [...population].sort((a, b) => b.ratio - a.ratio);
-		const count = highlightShare ? Math.max(1, Math.ceil(ranked.length * highlightShare)) : 0;
-		const result = new Map<number, 1 | -1>();
-		for (const p of ranked.slice(0, count)) result.set(p.id, 1);
-		for (const p of ranked.slice(-count)) result.set(p.id, -1);
-		return result;
-	});
-	const signal = (p: Player): 1 | -1 | 0 => signals.get(p.id) ?? 0;
-	const pointVerdict = (p: Player): 'up' | 'down' | 'neutral' =>
-		highlightShare && signal(p) === 0 ? 'neutral' : highlightShare ? (signal(p) === 1 ? 'up' : 'down') : verdict(p.ratio);
-
 	$effect(() => {
-		if (!canvas || width === 0) return;
+		if (!canvas || width === 0 || height <= 0) return;
 		const style = getComputedStyle(canvas);
+		const color = { up: style.getPropertyValue('--up').trim(), down: style.getPropertyValue('--down').trim() };
 		const dpr = window.devicePixelRatio || 1;
 		canvas.width = Math.round(width * dpr);
 		canvas.height = Math.round(height * dpr);
@@ -59,67 +55,50 @@
 		if (!ctx) return;
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.clearRect(0, 0, width, height);
-		if (highlightShare) {
-			// Highlight the selected global top and bottom shares while keeping
-			// every other filtered player visible as a neutral reference point.
-			for (const [flag, token, r, alpha] of [
-				[0, '--neutral', 2.05, 0.62],
-				[-1, '--down', 2.8, 0.98],
-				[1, '--up', 2.8, 0.98]
-			] as [number, string, number, number][]) {
-				ctx.globalAlpha = alpha;
-				ctx.fillStyle = style.getPropertyValue(token).trim();
-				ctx.beginPath();
-				for (const p of points) {
-					if (signal(p) !== flag) continue;
-					const px = x(p.mv);
-					const py = y(p.est);
-					ctx.moveTo(px + r, py);
-					ctx.arc(px, py, r, 0, Math.PI * 2);
-				}
-				ctx.fill();
-			}
-		} else {
-			// In the all-player view, show both valuation sides equally rather than
-			// fading the side that is not selected in the list.
-			for (const layerSide of [-1, 1] as (1 | -1)[]) {
-				ctx.globalAlpha = 0.82;
-				ctx.fillStyle = style.getPropertyValue(layerSide === 1 ? '--up' : '--down').trim();
-				ctx.beginPath();
-				for (const p of points) {
-					if (valueSide(p) !== layerSide) continue;
-					const px = x(p.mv);
-					const py = y(p.est);
-					ctx.moveTo(px + 2.2, py);
-					ctx.arc(px, py, 2.2, 0, Math.PI * 2);
-				}
-				ctx.fill();
-			}
+		// Dots keep the order of the data, so neither color ends up on top where the two mix
+		ctx.globalAlpha = later ? 0.7 : 0.82;
+		for (const p of drawn) {
+			ctx.fillStyle = color[verdict(p.ratio)];
+			ctx.beginPath();
+			ctx.arc(x(p.mv), y(level(p)), 2.2, 0, Math.PI * 2);
+			ctx.fill();
 		}
 		ctx.globalAlpha = 1;
 	});
 
-	function playerAt(e: PointerEvent | MouseEvent): Player | null {
+	function spot(e: PointerEvent) {
 		const rect = (e.currentTarget as SVGElement).ownerSVGElement!.getBoundingClientRect();
-		const mx = e.clientX - rect.left;
-		const my = e.clientY - rect.top;
-		if (points.length === 0) return null;
-		const p = points[delaunay.find(mx, my)];
-		return p && Math.hypot(x(p.mv) - mx, y(p.est) - my) <= 24 ? p : null;
+		return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 	}
 
+	function playerAt(at: { x: number; y: number }, reach: number): Player | null {
+		if (drawn.length === 0) return null;
+		const p = drawn[delaunay.find(at.x, at.y)];
+		return p && Math.hypot(x(p.mv) - at.x, y(level(p)) - at.y) <= reach ? p : null;
+	}
+
+	// A finger has no hover, so the hint that follows the pointer is for mice only
 	function move(e: PointerEvent) {
-		const rect = (e.currentTarget as SVGElement).ownerSVGElement!.getBoundingClientRect();
-		const mx = e.clientX - rect.left;
-		const my = e.clientY - rect.top;
-		pointer = { x: mx, y: my };
-		hovered = playerAt(e);
+		if (e.pointerType === 'touch') return;
+		pointer = spot(e);
+		hovered = playerAt(pointer, 24);
 	}
 
-	function choose(e: PointerEvent) {
-		const p = playerAt(e);
-		if (!p) return;
-		hovered = p;
+	// Only a press and release in one place chooses a player, so a scroll or a drag never does
+	let pressed: { x: number; y: number } | null = null;
+	function release(e: PointerEvent) {
+		const at = spot(e);
+		const tap = pressed !== null && Math.hypot(at.x - pressed.x, at.y - pressed.y) < 10;
+		pressed = null;
+		if (!tap) return;
+		const touch = e.pointerType === 'touch';
+		const p = playerAt(at, touch ? 40 : 24);
+		if (!p) {
+			// A finger misses too easily for an empty tap to mean anything
+			if (!touch) onclear?.();
+			return;
+		}
+		hovered = touch ? null : p;
 		onselect(p);
 	}
 </script>
@@ -128,24 +107,37 @@
 	{@const cx = x(p.mv)}
 	{@const fair = y(p.mv)}
 	{@const cy = y(p.est)}
+	{@const end = later ? (p.next ? y(p.next) : fair) : cy}
 	{@const right = cx > R - 140}
-	<g class="mark {pointVerdict(p)}" class:strong>
-		<line class="gap" x1={cx} x2={cx} y1={fair} y2={cy} />
-		<circle class="market" {cx} cy={fair} r="4.5" />
-		<circle class="model" {cx} {cy} r="6" />
+	<g class="mark {verdict(p.ratio)}" class:strong>
+		{#if later}
+			<line class="moved" x1={cx} x2={cx} y1={fair} y2={end} />
+			<circle class="market" {cx} cy={fair} r="4.5" />
+			<circle class="model" {cx} {cy} r="4" />
+			{#if p.next}<circle class="next" {cx} cy={end} r="6" />{/if}
+		{:else}
+			<line class="gap" x1={cx} x2={cx} y1={fair} y2={cy} />
+			<circle class="market" {cx} cy={fair} r="4.5" />
+			<circle class="model" {cx} {cy} r="6" />
+		{/if}
 		{#if strong}
-			<text class="name" x={right ? cx - 11 : cx + 11} y={cy + 4} text-anchor={right ? 'end' : 'start'}
-				>{p.name}</text
+			<text
+				class="name"
+				x={right ? cx - 11 : cx + 11}
+				y={Math.min(Math.max(end, T + 8), B - 6) + 4}
+				text-anchor={right ? 'end' : 'start'}>{p.name}</text
 			>
 		{/if}
 	</g>
 {/snippet}
 
-<div class="map" bind:clientWidth={width} style:height="{height}px">
-	{#if width > 0}
+<div class="map" class:fill bind:clientWidth={width} bind:clientHeight={box} style:height={fill ? null : `${height}px`}>
+	{#if width > 0 && height > 120}
 		<svg class="under" {width} {height} aria-hidden="true">
-			<polygon class="wash up" points="{L},{B} {R},{T} {L},{T}" />
-			<polygon class="wash down" points="{L},{B} {R},{B} {R},{T}" />
+			{#if !later}
+				<polygon class="wash up" points="{L},{B} {R},{T} {L},{T}" />
+				<polygon class="wash down" points="{L},{B} {R},{B} {R},{T}" />
+			{/if}
 			{#each ticks as t (t)}
 				<line class="grid" x1={x(t)} x2={x(t)} y1={T} y2={B} />
 				<line class="grid" x1={L} x2={R} y1={y(t)} y2={y(t)} />
@@ -153,16 +145,22 @@
 				<text class="tick num" x={L - 8} y={y(t) + 4} text-anchor="end">{euros(t)}</text>
 			{/each}
 			<line class="fair" x1={L} y1={B} x2={R} y2={T} />
-			<text class="zone" x={L + 12} y={T + 20}>Undervalued</text>
-			<text class="zone" x={R - 12} y={B - 12} text-anchor="end">Overvalued</text>
+			<text class="zone" x={L + 12} y={T + 20}>{later ? 'Rose' : 'Undervalued'}</text>
+			<text class="zone" x={R - 12} y={B - 12} text-anchor="end">{later ? 'Fell' : 'Overvalued'}</text>
 			<text class="axis" x={R} y={height - 6} text-anchor="end">Market value →</text>
-			<text class="axis" x={L - 8} y={T - 12}>↑ Model value</text>
+			<text class="axis" x={L - 8} y={T - 12}>↑ {later ? 'Value a year later' : 'Model value'}</text>
 		</svg>
 		<canvas bind:this={canvas} style:width="{width}px" style:height="{height}px"></canvas>
-		<svg class="over" {width} {height} role="img" aria-label="Model value against market value for every player">
+		<svg
+			class="over"
+			{width}
+			{height}
+			role="img"
+			aria-label="{later ? 'Market value a year later' : 'Model value'} against market value for every player"
+		>
 			{#if selected}{@render mark(selected, true)}{/if}
 			{#if hovered && hovered.id !== selected?.id}{@render mark(hovered, false)}{/if}
-			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<rect
 				class="hit"
 				x={L}
@@ -171,21 +169,24 @@
 				height={Math.max(B - T, 0)}
 				onpointermove={move}
 				onpointerleave={() => (hovered = null)}
-				onpointerup={choose}
+				onpointerdown={(e) => (pressed = spot(e))}
+				onpointerup={release}
+				onpointercancel={() => (pressed = null)}
 				style:cursor={hovered ? 'pointer' : 'default'}
 			/>
 		</svg>
 		{#if hovered}
 			<div
 				class="tip"
-				style:left="{Math.min(pointer.x + 16, width - 200)}px"
+				style:left="{Math.max(Math.min(pointer.x + 16, width - 224), 0)}px"
 				style:top="{Math.max(pointer.y - 76, 4)}px"
 			>
 				<strong>{hovered.name}</strong>
 				<span class="sub">{hovered.sub} · {Math.floor(hovered.age)} · {hovered.club}</span>
 				<span class="vals num">
 					<i class="ring"></i>{euros(hovered.mv)}
-					<i class="dot {pointVerdict(hovered)}"></i>{euros(hovered.est)}
+					<i class="dot {verdict(hovered.ratio)}"></i>{euros(hovered.est)}
+					{#if hovered.next}<i class="dot next"></i>{euros(hovered.next)}{/if}
 				</span>
 			</div>
 		{/if}
@@ -196,6 +197,9 @@
 	.map {
 		position: relative;
 		width: 100%;
+	}
+	.map.fill {
+		height: 100%;
 	}
 	svg,
 	canvas {
@@ -251,7 +255,8 @@
 	.mark {
 		pointer-events: none;
 	}
-	.mark .gap {
+	.mark .gap,
+	.mark .moved {
 		stroke-width: 2;
 	}
 	.mark .market {
@@ -260,6 +265,15 @@
 		stroke-width: 2;
 	}
 	.mark .model {
+		stroke: var(--surface);
+		stroke-width: 2;
+	}
+	/* The value a year later is the market's again, so it is chalk, filled in */
+	.mark .moved {
+		stroke: var(--chalk);
+	}
+	.mark .next {
+		fill: var(--chalk);
 		stroke: var(--surface);
 		stroke-width: 2;
 	}
@@ -274,12 +288,6 @@
 	}
 	.mark.down .model {
 		fill: var(--down);
-	}
-	.mark.neutral .gap {
-		stroke: var(--neutral);
-	}
-	.mark.neutral .model {
-		fill: var(--neutral);
 	}
 	.mark:not(.strong) {
 		opacity: 0.85;
@@ -299,7 +307,9 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
-		width: 184px;
+		width: max-content;
+		min-width: 184px;
+		max-width: 224px;
 		padding: 8px 10px;
 		background: var(--surface-2);
 		border: 1px solid var(--axis);
@@ -345,7 +355,7 @@
 	.dot.down {
 		background: var(--down);
 	}
-	.dot.neutral {
-		background: var(--neutral);
+	.dot.next {
+		background: var(--chalk);
 	}
 </style>

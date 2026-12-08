@@ -28,8 +28,11 @@
 		text-align: left;
 		cursor: pointer;
 	}
-	.row:hover {
-		background: var(--surface-2);
+	/* Only where a pointer can hover, so a row never stays lit after a tap */
+	@media (hover: hover) {
+		.row:hover {
+			background: var(--surface-2);
+		}
 	}
 	.row[aria-pressed='true'] {
 		background: var(--surface-2);
